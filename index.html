@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#101b25">
+    <link rel="icon" href="data:,">
+    <title>FLOAT RISK | 水上型太陽能事故與損失模擬器</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div>
+          <h1>FLOAT <span>RISK</span></h1>
+          <p data-t="subtitle">水上型太陽能事故與損失模擬器</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="language" role="group" aria-label="語言 / Language">
+          <button type="button" data-lang="zh" aria-pressed="true" aria-label="中文">中</button>
+          <span aria-hidden="true">/</span>
+          <button type="button" data-lang="en" aria-pressed="false" aria-label="English">EN</button>
+        </div>
+        <button type="button" id="xray" aria-pressed="false"><span class="switch" aria-hidden="true"></span><span data-t="xray">水下 X 光</span></button>
+        <button type="button" id="panel-toggle" class="mobile-only" aria-controls="claims" aria-expanded="false" data-t="panel">損失</button>
+      </div>
+    </header>
+
+    <main class="workspace" data-ui>
+      <section class="scene-column" aria-labelledby="site-title">
+        <div class="viewport">
+          <canvas id="site" tabindex="0" aria-label="互動式浮動太陽能案場"></canvas>
+          <div class="view-top">
+            <div class="view-title">
+              <h2 id="site-title" data-t="site">浮動太陽能案場</h2>
+              <span class="view-status"><i aria-hidden="true"></i><span id="status">待命</span><span id="sim-time">00:00.0</span></span>
+            </div>
+            <div class="presets segmented" role="group" data-label="camera">
+              <button type="button" data-camera="overview" data-t="overview" aria-pressed="true">全區俯視</button>
+              <button type="button" data-camera="xray" data-t="anchors" aria-pressed="false">水下錨固</button>
+              <button type="button" data-camera="station" data-t="station" aria-pressed="false">岸上變電站</button>
+            </div>
+          </div>
+          <p id="render-error" class="render-error" data-t="webgl" hidden></p>
+          <div class="view-bottom">
+            <div class="tension-key" id="tension-key" hidden>
+              <span data-t="tension">繫纜張力</span>
+              <span><i></i><span data-t="normal">正常</span></span>
+              <span><i></i><span data-t="high">偏高</span></span>
+              <span><i></i><span data-t="snapped">斷裂</span></span>
+            </div>
+            <div class="view-hint">
+              <span class="target-icon" aria-hidden="true"></span>
+              <span id="hint" data-t="hint">點擊案場任一處，即可觸發所選事故。</span>
+            </div>
+            <p class="last-target" id="last-target" hidden></p>
+          </div>
+        </div>
+
+        <div class="console">
+          <div class="incident-controls">
+            <h2 data-t="incident">事故情境</h2>
+            <div class="incident-options" role="group" data-label="incident">
+              <button type="button" data-incident="fire" aria-pressed="true"><i class="incident-icon fire" aria-hidden="true"></i><span data-t="fire">火災</span></button>
+              <button type="button" data-incident="impact" aria-pressed="false"><i class="incident-icon impact" aria-hidden="true"></i><span data-t="impact">硬物撞擊</span></button>
+              <button type="button" data-incident="typhoon" aria-pressed="false"><i class="incident-icon typhoon" aria-hidden="true"></i><span data-t="typhoon">颱風吹飛</span></button>
+            </div>
+          </div>
+          <div class="run-controls">
+            <div class="parameters">
+              <div class="wind-control">
+                <label for="wind" data-t="wind">風速</label>
+                <output id="wind-value" for="wind">6 m/s</output>
+                <input id="wind" type="range" min="0" max="78" value="6">
+              </div>
+              <div class="seed-control">
+                <label for="seed" data-t="seed">種子</label>
+                <input id="seed" type="number" min="0" max="4294967295" step="1" value="2026" inputmode="numeric">
+              </div>
+            </div>
+            <div class="playback" role="group" data-label="playback">
+              <button type="button" id="pause"><i aria-hidden="true"></i><span id="pause-text">暫停</span></button>
+              <button type="button" id="replay" data-t="replay">重播</button>
+              <button type="button" id="reset" data-t="reset">重置</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="claims" id="claims" aria-labelledby="claims-title" data-open="false">
+        <div class="claims-header">
+          <div class="claims-label"><span class="assumptions" data-t="assumptions">示範假設參數</span><button class="mobile-only" id="panel-close" type="button" data-t="close">關閉</button></div>
+          <h2 id="claims-title" data-t="claims">理賠與損失防阻摘要</h2>
+        </div>
+        <div class="claims-scroll">
+          <section class="section damage-section" aria-labelledby="damage-heading">
+            <h3 id="damage-heading" data-t="physical">實體損害</h3>
+            <dl class="damage-stats">
+              <div><dt data-t="units">受損浮台單元</dt><dd><strong id="damaged-units">0</strong><span> / 16</span></dd></div>
+              <div><dt data-t="panels">實體受損板片</dt><dd><strong id="damaged-panels">0</strong><span> / 384</span></dd></div>
+            </dl>
+          </section>
+
+          <section class="section capacity-section" aria-labelledby="capacity-heading">
+            <h3 id="capacity-heading" data-t="capacity">容量損失</h3>
+            <div class="capacity-row">
+              <div><span data-t="dc">不可用 DC 容量</span><output id="dc-loss">0.0 / 230.4 kWp</output></div>
+              <div><progress id="dc-progress" max="230.4" value="0" aria-labelledby="capacity-heading dc-loss"></progress><span id="dc-percent">0.0%</span></div>
+            </div>
+            <div class="capacity-row">
+              <div><span data-t="ac">不可用 AC 容量</span><output id="ac-loss">0.0 / 200.0 kW</output></div>
+              <div><progress id="ac-progress" max="200" value="0" aria-labelledby="capacity-heading ac-loss"></progress><span id="ac-percent">0.0%</span></div>
+            </div>
+          </section>
+
+          <section class="section cost-section" aria-labelledby="cost-heading">
+            <h3 id="cost-heading" data-t="cost">損失估算</h3>
+            <dl class="costs">
+              <div><dt data-t="pd">財產損失 PD 估算</dt><dd><span>TWD</span> <strong id="pd-loss">0</strong></dd></div>
+              <div><dt data-t="bi">營業中斷 BI 發電損失估算</dt><dd><span>TWD</span> <strong id="bi-loss">0</strong></dd></div>
+            </dl>
+            <p class="bi-basis" id="bi-basis"></p>
+            <details class="pd-detail">
+              <summary><span data-t="pdDetail">實體受損資產明細</span> <span id="pd-count">(0)</span></summary>
+              <ul id="pd-breakdown"></ul>
+            </details>
+          </section>
+
+          <section class="section prevention-section" aria-labelledby="prevention-heading">
+            <h3 id="prevention-heading" data-t="prevention">損失防阻觀察</h3>
+            <p id="prevention-note"></p>
+          </section>
+
+          <section class="section event-section" aria-labelledby="events-heading">
+            <div class="event-heading"><h3 id="events-heading" data-t="events">事件連鎖因果紀錄</h3><output id="event-count">0</output></div>
+            <p class="empty-log" id="empty-log" data-t="empty">觸發事故後，因果紀錄會顯示於此。</p>
+            <ol id="event-log" aria-labelledby="events-heading" reversed></ol>
+          </section>
+        </div>
+        <footer data-t="disclaimer">本模擬採示範假設參數，僅供風險教育與損失防阻討論。</footer>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
