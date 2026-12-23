@@ -43,6 +43,7 @@ export const copy = {
   cost: { zh: '損失估算', en: 'Loss estimates' },
   pd: { zh: '財產損失 PD 估算', en: 'Property Damage (PD)' },
   bi: { zh: '營業中斷 BI 發電損失估算', en: 'Business Interruption (BI)' },
+  pdHeadline: { zh: '估計財損（不含查勘費）', en: 'Est. PD (excl. survey)' },
   biBasis: { zh: '僅按不可用 AC 容量估算', en: 'Based on offline AC capacity' },
   days: { zh: '天', en: 'days' },
   pdDetail: { zh: '實體受損資產明細', en: 'Physically damaged assets' },

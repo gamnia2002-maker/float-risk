@@ -62,7 +62,11 @@ export const waterIngressHandler: IncidentHandler = {
         const sample = elapsed >= nextSample - 1e-9;
         if (sample) nextSample += sampleSeconds;
         ctx.recordInsulation(origin.id, risoMohm, sample);
-        for (const id of circuit) registry.require(id).electricalState.risoMohm = risoMohm;
+        // 多起事故共用迴路時保留最低絕緣電阻。
+        for (const id of circuit) {
+          const state = registry.require(id).electricalState;
+          state.risoMohm = Math.min(state.risoMohm ?? risoMohm, risoMohm);
+        }
 
         if (!warned && risoMohm <= warningRisoMohm) {
           warned = true;
@@ -88,7 +92,8 @@ export const waterIngressHandler: IncidentHandler = {
             en: 'The inverter stops exporting on the insulation fault, taking visually intact equipment offline.',
           }, [origin.id]);
           electrical.setDiagnostic(origin.id, 'faulted');
-          electrical.setDiagnostic(trunk, 'isolated');
+          // 進水點即主幹時維持故障標記。
+          if (trunk !== origin.id) electrical.setDiagnostic(trunk, 'isolated');
           ctx.emit('circuitIsolated', {
             zh: '故障迴路已隔離，待絕緣電阻複測後再行復歸。',
             en: 'The faulted circuit is isolated pending insulation resistance retesting.',

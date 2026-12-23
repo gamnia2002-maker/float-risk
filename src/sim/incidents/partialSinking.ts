@@ -56,6 +56,14 @@ export const partialSinkingHandler: IncidentHandler = {
       en: 'A punctured float takes on water and the unbalanced platform starts to list and sink.',
     }, [source.id]);
 
+    /** 本事故跳脫的串列；匯流箱判定不得計入其他事故留下的故障。 */
+    const trippedStrings = new Set<string>();
+
+    /** 只限制本次增量：不超過浸水平衡姿態，也不回收其他事故既有的位移。 */
+    const bounded = (current: number, delta: number, limit: number): number => delta > 0
+      ? Math.min(current + delta, Math.max(current, limit))
+      : Math.max(current + delta, Math.min(current, -limit));
+
     function move(ctx: IncidentContext, unitId: string, body: Body, flood: number): void {
       const unit = ctx.registry.require(unitId);
       for (const [axis, rate, key] of [
@@ -64,7 +72,7 @@ export const partialSinkingHandler: IncidentHandler = {
         const previous = body[axis];
         body[rate] += (SPRING * (body.rest[axis] * flood - previous) - DAMPING * body[rate]) * ctx.dt;
         body[axis] += body[rate] * ctx.dt;
-        unit.transform[key] += body[axis] - previous;
+        unit.transform[key] = bounded(unit.transform[key], body[axis] - previous, Math.abs(body.rest[axis]));
       }
     }
 
@@ -111,13 +119,13 @@ export const partialSinkingHandler: IncidentHandler = {
           zh: '模組與接頭浸水，直流串列保護隔離。',
           en: 'Submerged modules and connectors trip protection and isolate the DC string.',
         }, [panel.id])) {
+          trippedStrings.add(panel.downstreamId!);
           ctx.effect('arc', position, 0.6, 0.7, panel.id);
           ctx.effect('ripple', { ...position, y: WATER_Y }, 3, 0.5);
         }
       }
       for (const combiner of registry.ofKind('combiner')) {
-        const tripped = ctx.electrical.getUpstream(combiner.id)
-          .filter(id => registry.require(id).electricalState.tripReason).length;
+        const tripped = ctx.electrical.getUpstream(combiner.id).filter(id => trippedStrings.has(id)).length;
         if (tripped >= 3) ctx.trip(combiner.id, 'protection', {
           zh: '多路串列浸水故障，直流匯流箱保護隔離。',
           en: 'Several submerged string faults lead protection to isolate the DC combiner.',

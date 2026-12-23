@@ -43,9 +43,15 @@ export const ASSUMPTION_NOTICE: Readonly<BilingualText> = {
 const safe =(value: number, max = Number.MAX_SAFE_INTEGER): number =>
   Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
 
-/** 將負值與非有限值歸零；模組數取整數，日照時數與性能比限制在物理上限內。 */
+const grossPd = (value: LossInputs): number => value.replacementModuleCount * value.unitModuleCostTwd
+  + value.otherEquipmentRepairTwd + value.inspectionSurveyCostTwd;
+
+/**
+ * 將負值與非有限值歸零；模組數取整數，日照時數與性能比限制在物理上限內。
+ * 例外：自負額與等待期為 +Infinity 時限縮為 PD 毛額與修復天數，避免歸零後反而增加賠付。
+ */
 export function sanitizeLossInputs(inputs: LossInputs): LossInputs {
-  return {
+  const value: LossInputs = {
     replacementModuleCount: Math.floor(safe(inputs.replacementModuleCount)),
     pendingInspectionModuleCount: Math.floor(safe(inputs.pendingInspectionModuleCount)),
     unitModuleCostTwd: safe(inputs.unitModuleCostTwd),
@@ -59,6 +65,9 @@ export function sanitizeLossInputs(inputs: LossInputs): LossInputs {
     tariffTwdPerKwh: safe(inputs.tariffTwdPerKwh),
     biWaitingPeriodDays: safe(inputs.biWaitingPeriodDays),
   };
+  if (inputs.pdDeductibleTwd === Number.POSITIVE_INFINITY) value.pdDeductibleTwd = grossPd(value);
+  if (inputs.biWaitingPeriodDays === Number.POSITIVE_INFINITY) value.biWaitingPeriodDays = value.repairDays;
+  return value;
 }
 
 export function createDefaultLossInputs(snapshot: SimulationSnapshot): LossInputs {
@@ -89,7 +98,7 @@ export function createDefaultLossInputs(snapshot: SimulationSnapshot): LossInput
 export function calculateLossAssessment(inputs: LossInputs): LossAssessment {
   const value = sanitizeLossInputs(inputs);
   const moduleReplacementTwd = value.replacementModuleCount * value.unitModuleCostTwd;
-  const grossPdTwd = moduleReplacementTwd + value.otherEquipmentRepairTwd + value.inspectionSurveyCostTwd;
+  const grossPdTwd = grossPd(value);
   const netPdTwd = Math.max(0, grossPdTwd - value.pdDeductibleTwd);
   const dailyGenerationLossKwh = value.unavailableAcKw * value.dailyPeakSunHours * value.performanceRatio;
   const billableBiDays = Math.max(0, value.repairDays - value.biWaitingPeriodDays);

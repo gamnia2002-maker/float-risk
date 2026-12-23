@@ -62,18 +62,24 @@ export class ElectricalGraph {
 
   trip(id: string, reason: TripReason): boolean {
     const component = this.registry.require(id);
-    if (!ELECTRICAL_ORDER.includes(component.kind) || component.electricalState.tripReason) return false;
+    if (!ELECTRICAL_ORDER.includes(component.kind)) return false;
+    // 完好設備因保護動作停用屬於隔離，其餘視為故障點。
+    const faulted = reason !== 'protection' || component.physicalState.severity !== 'intact';
+    if (component.electricalState.tripReason) {
+      // 已跳脫設備其後出現實際故障時，診斷升級為故障點。
+      if (faulted) this.setDiagnostic(id, 'faulted');
+      return false;
+    }
     component.electricalState.tripReason = reason;
     component.electricalState.status = 'tripped';
-    // 完好設備因保護動作停用屬於隔離，其餘視為故障點。
-    component.electricalState.diagnosticStatus =
-      reason === 'protection' && component.physicalState.severity === 'intact' ? 'isolated' : 'faulted';
+    this.setDiagnostic(id, faulted ? 'faulted' : 'isolated');
     return true;
   }
 
   setDiagnostic(id: string, status: DiagnosticStatus): void {
     const state = this.registry.require(id).electricalState;
-    // 預警不得覆蓋已故障或已隔離的狀態。
+    // 故障標記不得被隔離或預警覆蓋；預警亦不得覆蓋已隔離的狀態。
+    if (state.diagnosticStatus === 'faulted' && (status === 'isolated' || status === 'insulationWarning')) return;
     if (status !== 'insulationWarning' || state.diagnosticStatus === 'normal') state.diagnosticStatus = status;
   }
 
@@ -129,6 +135,10 @@ export class ElectricalGraph {
     if (electricalState.status === 'offline' && (diagnosticStatus === 'normal' || diagnosticStatus === 'insulationWarning')) {
       electricalState.diagnosticStatus = 'isolated';
     }
+    // 隔離後又出現實體受損，診斷升級為故障點。
+    if (electricalState.diagnosticStatus === 'isolated' && component.physicalState.severity !== 'intact') {
+      electricalState.diagnosticStatus = 'faulted';
+    }
   }
 
   getLossSummary(): LossSummary {
@@ -181,7 +191,8 @@ export class ElectricalGraph {
       pdBreakdown,
       propertyDamageTwd: pdBreakdown.reduce((total, item) => total + item.amountTwd, 0),
       estimatedRepairDays,
-      biEstimate: unavailableAcKw * CLAIMS_PARAMETERS.dailyPeakSunHours
+      // 與 LossCalculator 的 BI 毛額採相同公式與運算順序。
+      biEstimate: unavailableAcKw * CLAIMS_PARAMETERS.dailyPeakSunHours * CLAIMS_PARAMETERS.performanceRatio
         * CLAIMS_PARAMETERS.feedInTariffTwdPerKwh * estimatedRepairDays,
     };
   }

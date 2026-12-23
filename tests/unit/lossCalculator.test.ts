@@ -85,6 +85,24 @@ describe('損失試算 / Loss calculator', () => {
     expect(calculateLossAssessment({ ...BASE, replacementModuleCount: 2.9 }).moduleReplacementTwd).toBe(13_000);
   });
 
+  it('無限大的自負額與等待期使淨賠付歸零 / Zeroes net payout for infinite deductible and waiting period', () => {
+    const result = calculateLossAssessment({
+      ...BASE, pdDeductibleTwd: Number.POSITIVE_INFINITY, biWaitingPeriodDays: Number.POSITIVE_INFINITY,
+    });
+    expect(result).toMatchObject({ netPdTwd: 0, netBiTwd: 0, totalNetTwd: 0, billableBiDays: 0 });
+  });
+
+  it('五事故的即時 BI 與模組金額和試算一致 / Matches engine BI and module cost across all incidents', () => {
+    for (const type of Object.keys(SURVEY_GUIDANCE)) {
+      const { snapshot, result } = scenario(type, 'MOD-U06-12');
+      const { loss } = snapshot;
+      expect(result.grossBiTwd, type).toBe(loss.biEstimate);
+      const modulePd = loss.pdBreakdown.filter(item => item.kind === 'module')
+        .reduce((total, item) => total + item.amountTwd, 0);
+      expect(result.moduleReplacementTwd, type).toBe(modulePd);
+    }
+  });
+
   it('待檢模組僅列參考不入 PD / Keeps pending modules out of property damage', () => {
     const none = calculateLossAssessment({ ...BASE, pendingInspectionModuleCount: 0 });
     const many = calculateLossAssessment({ ...BASE, pendingInspectionModuleCount: 100 });
@@ -150,8 +168,23 @@ describe('匯出與勘查指引 / Exports and survey guidance', () => {
     const rows = parseCsv(csv.slice(1));
     expect(rows.every(row => row.length === 5)).toBe(true);
     expect(Number(rows.find(row => row[1] === 'Net PD')![4])).toBe(result.netPdTwd);
-    expect(Number(rows.find(row => row[1] === 'Net BI')![4])).toBe(result.netBiTwd);
+    expect(Number(rows.find(row => row[1] === 'Net BI')![4])).toBe(Number(result.netBiTwd.toFixed(2)));
     expect(rows.find(row => row[0] === 'Disclaimer')![1]).toBe(LOSS_DISCLAIMER.en);
+  });
+
+  it('匯出去除浮點尾數並在地化中文 CSV / Rounds numbers and localizes the Chinese CSV', () => {
+    const { snapshot, inputs } = scenario();
+    const edited = { ...inputs, repairDays: 10.3, biWaitingPeriodDays: 3 };
+    const result = calculateLossAssessment(edited);
+    for (const output of [
+      buildCsvExport(snapshot, edited, result, 'zh'), buildExecutiveSummary(snapshot, edited, result, 'zh'),
+      buildJsonExport(snapshot, edited, result),
+    ]) expect(output).not.toContain('7.300000000000001');
+    const rows = parseCsv(buildCsvExport(snapshot, edited, result, 'zh').slice(1));
+    expect(rows.every(row => row.length === 5)).toBe(true);
+    expect(rows.find(row => row[1] === 'MOD-U01-01, 全損')![3]).toBe('模組');
+    expect(rows.filter(row => row[0].startsWith('四維損失分類')).map(row => row[1]))
+      .toEqual(['確認實體受損', '疑似受損待檢', '事故曝露', '電氣不可用']);
   });
 
   it('所有匯出無公司名稱與破折號 / Keeps exports free of company names and em-dashes', () => {

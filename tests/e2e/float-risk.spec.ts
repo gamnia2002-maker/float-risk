@@ -324,7 +324,7 @@ for (const incident of ['fire', 'impact', 'typhoon'] as const) {
     expect(loss.physicallyDamagedUnits).toBe(outcome.damagedUnits);
     expect(loss.unavailableAcKw).toBeCloseTo(outcome.offlineAc, 6);
     expect(loss.unavailableDcKwp).toBeCloseTo(outcome.offlineDc, 6);
-    expect(loss.biEstimate).toBeCloseTo(loss.unavailableAcKw * 3.7 * 4.1 * loss.estimatedRepairDays, 6);
+    expect(loss.biEstimate).toBeCloseTo(loss.unavailableAcKw * 3.7 * 0.8 * 4.1 * loss.estimatedRepairDays, 6);
     expect(new Set(outcome.events).size).toBe(outcome.events.length);
     await expect(page.locator('#damaged-units')).toHaveText(String(loss.physicallyDamagedUnits));
     await expect(page.locator('#damaged-panels')).toHaveText(String(loss.physicallyDamagedPanels));
@@ -332,6 +332,7 @@ for (const incident of ['fire', 'impact', 'typhoon'] as const) {
     await expect(page.locator('#ac-loss')).toHaveText(`${loss.unavailableAcKw.toFixed(1)} / 200.0 kW`);
     await expect(page.locator('#pd-loss')).toHaveText(Math.round(loss.propertyDamageTwd).toLocaleString('en'));
     await expect(page.locator('#bi-loss')).toHaveText(Math.round(loss.biEstimate).toLocaleString('en'));
+    await expect(page.locator('#gross-bi')).toHaveText(`TWD ${Math.round(loss.biEstimate).toLocaleString('en')}`);
     await expect(page.locator('#event-log li')).toHaveCount(outcome.events.length);
   });
 }

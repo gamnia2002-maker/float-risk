@@ -177,7 +177,7 @@ describe('事故與損失 / Incidents and loss', () => {
     expect(loss.pdBreakdown.every(item => damagedIds.includes(item.componentId) && item.amountTwd > 0)).toBe(true);
     expect(loss.propertyDamageTwd).toBe(loss.pdBreakdown.reduce((total, entry) => total + entry.amountTwd, 0));
     expect(loss.biEstimate).toBe(loss.unavailableAcKw * CLAIMS_PARAMETERS.dailyPeakSunHours
-      * CLAIMS_PARAMETERS.feedInTariffTwdPerKwh * loss.estimatedRepairDays);
+      * CLAIMS_PARAMETERS.performanceRatio * CLAIMS_PARAMETERS.feedInTariffTwdPerKwh * loss.estimatedRepairDays);
     expect(snapshot.causalEvents.every(event => event.zh.length && event.en.length)).toBe(true);
   });
 
@@ -526,6 +526,61 @@ describe('五事故整合 / All five incidents together', () => {
       engine.reset();
       expect(engine.getSnapshot()).toEqual(clean);
     }
+  });
+});
+
+describe('稽核回歸 / Audit regressions', () => {
+  it('局部下沉不因其他事故的串列故障跳脫無關匯流箱 / Ignores pre-existing string trips', () => {
+    const engine = new SimulationEngine();
+    for (const id of ['STR-05', 'STR-06', 'STR-07']) engine.electrical.trip(id, 'groundFault');
+    incidentAt(engine, 'partialSinking', 'MOD-U06-01');
+    engine.step(15);
+    expect(engine.registry.require('CB-01').electricalState.tripReason).toBe('protection');
+    expect(engine.registry.require('CB-02').electricalState.tripReason).toBeNull();
+
+    // 同一浮台反覆下沉不得無限累加。
+    engine.reset();
+    for (let seed = 0; seed < 6; seed++) {
+      incidentAt(engine, 'partialSinking', 'MOD-U06-01', { seed });
+      engine.step(15);
+    }
+    const { transform } = engine.registry.require('U06');
+    expect(transform.sinkY).toBeGreaterThan(0.5);
+    expect(transform.sinkY).toBeLessThanOrEqual(0.62);
+    expect(Math.abs(transform.tiltX)).toBeLessThanOrEqual(0.2);
+    expect(Math.abs(transform.tiltZ)).toBeLessThanOrEqual(0.2);
+  });
+
+  it('進水保留故障標記與最低絕緣電阻 / Keeps the fault marker and the lowest shared RISO', () => {
+    const engine = new SimulationEngine();
+    incidentAt(engine, 'waterIngress', 'AC-TRUNK-01');
+    engine.step(13);
+    expect(engine.registry.require('AC-TRUNK-01').electricalState.diagnosticStatus).toBe('faulted');
+    engine.electrical.setDiagnostic('AC-TRUNK-01', 'isolated');
+    expect(engine.registry.require('AC-TRUNK-01').electricalState.diagnosticStatus).toBe('faulted');
+
+    // 同一變流器的第二起進水不得抬高共用絕緣電阻。
+    engine.reset();
+    incidentAt(engine, 'waterIngress', 'CB-01');
+    engine.step(13);
+    const riso = () => engine.registry.require('INV-01').electricalState.risoMohm!;
+    const lowest = riso();
+    incidentAt(engine, 'waterIngress', 'CB-03');
+    engine.step();
+    expect(riso()).toBe(lowest);
+  });
+
+  it('隔離後受損或故障升級為故障點 / Promotes isolated assets after damage or a real fault', () => {
+    const engine = new SimulationEngine();
+    const status = (id: string) => engine.registry.require(id).electricalState.diagnosticStatus;
+    engine.electrical.trip('STR-01', 'protection');
+    engine.electrical.trip('STR-02', 'protection');
+    engine.step();
+    expect([status('STR-01'), status('STR-02')]).toEqual(['isolated', 'isolated']);
+    engine.registry.damage('STR-01', 'minor');
+    engine.electrical.trip('STR-02', 'groundFault');
+    engine.step();
+    expect([status('STR-01'), status('STR-02')]).toEqual(['faulted', 'faulted']);
   });
 });
 
