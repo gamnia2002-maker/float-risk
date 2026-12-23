@@ -88,6 +88,12 @@ button:focus-visible, input:focus-visible, summary:focus-visible, canvas:focus-v
 .incident-icon.impact { border: 1px solid currentColor; transform: rotate(45deg) scale(.81); }
 .incident-icon.typhoon { border: 1px solid currentColor; border-right-color: transparent; border-radius: 50%; transform: rotate(-28deg); }
 .incident-icon.typhoon::after { position: absolute; content: ""; border: 1px solid currentColor; border-radius: 50%; border-left-color: transparent; inset: 2px; }
+.incident-options button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #1f4b5a;
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(105, 201, 212, 0.35);
+}
 .incident-options [aria-pressed="true"] .incident-icon { color: var(--accent); }
 .run-controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
 .parameters, .playback { display: flex; align-items: center; gap: 5px; }
@@ -175,7 +181,6 @@ progress::-moz-progress-bar { background: var(--attention); }
   .console { padding: 12px 14px; margin-top: 10px; border: 1px solid var(--line); border-radius: 9px; background: #14222d; }
   .incident-options { grid-template-columns: repeat(3, minmax(0, 136px)); gap: 7px; }
   .incident-options button { background: #1a2c38; }
-  .incident-options button[aria-pressed="true"] { background: #24414c; }
   .wind-control { min-width: 110px; }
   .seed-control { flex-direction: row; align-items: center; gap: 6px; }
   #seed { width: 88px; height: 31px; }

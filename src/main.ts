@@ -90,7 +90,7 @@ function stepSim(seconds = FIXED_TIMESTEP): void {
 const debug = {
   engine,
   getMetrics: () => scene?.getMetrics() ?? { fps: 0, frameTimeMs: 0, drawCalls: 0, triangles: 0, dpr: 0 },
-  setCameraPreset, setXray, setLang: hud.setLang, triggerAt, stepSim, reset, setMobilePanelOpen: hud.setMobilePanelOpen,
+  setCameraPreset, setCameraView: (pos: Vec3, target: Vec3) => scene?.setCameraView(pos, target), setXray, setLang: hud.setLang, triggerAt, stepSim, reset, setMobilePanelOpen: hud.setMobilePanelOpen,
 };
 declare global {
   interface Window { __FLOAT_RISK__: typeof debug; }

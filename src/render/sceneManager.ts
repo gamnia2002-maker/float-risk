@@ -9,7 +9,7 @@ import type { SimulationSnapshot } from '../sim/engine';
 import type { Vec3 } from '../sim/types';
 import { createParticles } from './particles';
 import { buildSite } from './siteBuilder';
-import { createReservoirIBL } from './textures';
+import { createReservoirIBL, SUN_DIRECTION } from './assets/TextureFactory';
 import { createWaterMaterial, updateWaterMaterial } from './waterShader';
 
 export type CameraPreset = 'overview' | 'xray' | 'station';
@@ -26,22 +26,25 @@ export function createSceneManager(canvas: HTMLCanvasElement, onTarget: (positio
   if (!context) return null;
   const renderer = new WebGLRenderer({ canvas, context });
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.13;
+  renderer.toneMappingExposure = 1.02;
   const scene = new Scene();
-  scene.background = new Color('#a4bfc4');
-  scene.fog = new Fog('#a4bfc4', 125, 315);
-  const light = new DirectionalLight('#fff8e6', 2.05);
-  light.position.set(-48, 59, -64);
-  scene.add(light, new HemisphereLight('#deedff', '#899382', 1.65));
+  scene.background = new Color('#bed9eb');
+  scene.fog = new Fog('#bed9eb', 112, 292);
+  const light = new DirectionalLight('#fff2dc', 2.24);
+  light.position.copy(SUN_DIRECTION).multiplyScalar(100);
+  scene.add(light, new HemisphereLight('#dcefff', '#9a9786', 1.14));
   const ibl = createReservoirIBL(renderer);
-  if (ibl) scene.environment = ibl.texture;
-  scene.environmentIntensity = 0.73;
+  if (ibl) {
+    scene.background = scene.environment = ibl.texture;
+    scene.backgroundIntensity = 0.95;
+  }
+  scene.environmentIntensity = 0.88;
 
   const camera = new PerspectiveCamera(38, 1, 0.3, 390);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.105;
-  controls.minDistance = 10;
+  controls.minDistance = 2.5;
   controls.maxDistance = 250;
   controls.maxPolarAngle = Math.PI * 0.486;
   controls.minPolarAngle = 0.15;
@@ -50,9 +53,7 @@ export function createSceneManager(canvas: HTMLCanvasElement, onTarget: (positio
 
   const site = buildSite(scene);
   const waterMaterial = createWaterMaterial();
-  waterMaterial.uniforms.uWaterColor.value.set('#286377');
-  waterMaterial.uniforms.uSkyColor.value.set('#b3cbd0');
-  const water = new Mesh(new PlaneGeometry(256, 242, 108, 96), waterMaterial);
+  const water = new Mesh(new PlaneGeometry(256, 242, 76, 68), waterMaterial);
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, WATER_Y, -10);
   water.renderOrder = 1;
@@ -60,7 +61,7 @@ export function createSceneManager(canvas: HTMLCanvasElement, onTarget: (positio
 
   const particles = createParticles(scene);
   const ringMaterial = new MeshBasicMaterial({
-    color: '#bdfbff', transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: DoubleSide,
+    color: '#bdfbff', transparent: true, opacity: 0, forceSinglePass: true, depthTest: false, depthWrite: false, side: DoubleSide,
   });
   const ring = new Mesh(new RingGeometry(0.92, 1, 48), ringMaterial);
   ring.rotation.x = -Math.PI / 2;
@@ -186,6 +187,12 @@ export function createSceneManager(canvas: HTMLCanvasElement, onTarget: (positio
   return {
     getMetrics: () => ({ ...metrics }),
     setCameraPreset: (next: CameraPreset) => setPreset(next),
+    setCameraView(pos: Vec3, target: Vec3) {
+      moving = false;
+      camera.position.set(pos.x, pos.y, pos.z);
+      controls.target.set(target.x, target.y, target.z);
+      controls.update();
+    },
     setXray: (enabled: boolean) => { xrayTarget = Number(enabled); },
     showTarget(point: Vec3) {
       ring.position.set(point.x, point.y + 0.05, point.z);
@@ -235,6 +242,7 @@ export function createSceneManager(canvas: HTMLCanvasElement, onTarget: (positio
       }
       waterMaterial.uniforms.uTime.value = snapshot.causalEvents.length ? time : ambientTime;
       waterMaterial.uniforms.uXrayMode.value = xray;
+      site.setShadowOpacity(xray);
       site.animateWeather(rotorAngle);
       particles.update(snapshot.effects, time, snapshot.environment);
       if (ring.visible) {
