@@ -10,6 +10,7 @@ const engine = new SimulationEngine(DEFAULT_SEED);
 let snapshot = engine.getSnapshot();
 let running = false;
 let xray = false;
+let diagnostics = false;
 let lastUpdate = performance.now();
 let carry = 0;
 
@@ -21,6 +22,7 @@ const scene = createSceneManager(canvas, (worldPos, componentId) => {
 });
 const hud = createHud({
   setXray,
+  setDiagnostics,
   setCameraPreset,
   onPause() {
     if (snapshot.paused) engine.resume();
@@ -32,7 +34,10 @@ const hud = createHud({
     running = true;
     restartDisplay();
   },
-  onReset: () => reset(),
+  onReset: () => {
+    reset();
+    hud.resetAssessment();
+  },
 });
 document.getElementById('render-error')!.hidden = scene !== null;
 hud.update(snapshot);
@@ -53,6 +58,14 @@ function setXray(enabled: boolean): void {
   xray = enabled;
   scene?.setXray(enabled);
   hud.setXray(enabled);
+  // 水下 X 光與電氣診斷二擇一，避免圖層互相干擾。
+  if (enabled && diagnostics) setDiagnostics(false);
+}
+function setDiagnostics(enabled: boolean): void {
+  diagnostics = enabled;
+  scene?.setDiagnostics(enabled);
+  hud.setDiagnostics(enabled);
+  if (enabled && xray) setXray(false);
 }
 function setCameraPreset(preset: CameraPreset): void {
   hud.setCameraPreset(preset);
@@ -90,7 +103,7 @@ function stepSim(seconds = FIXED_TIMESTEP): void {
 const debug = {
   engine,
   getMetrics: () => scene?.getMetrics() ?? { fps: 0, frameTimeMs: 0, drawCalls: 0, triangles: 0, dpr: 0 },
-  setCameraPreset, setCameraView: (pos: Vec3, target: Vec3) => scene?.setCameraView(pos, target), setXray, setLang: hud.setLang, triggerAt, stepSim, reset, setMobilePanelOpen: hud.setMobilePanelOpen,
+  setCameraPreset, setCameraView: (pos: Vec3, target: Vec3) => scene?.setCameraView(pos, target), setXray, setDiagnostics, setLang: hud.setLang, triggerAt, stepSim, reset, setMobilePanelOpen: hud.setMobilePanelOpen,
 };
 declare global {
   interface Window { __FLOAT_RISK__: typeof debug; }

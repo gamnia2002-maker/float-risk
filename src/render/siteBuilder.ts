@@ -6,6 +6,7 @@ import {
 import { SEABED_Y, SITE_COMPONENTS, SITE_LAYOUT } from '../sim/config';
 import type { SimulationSnapshot } from '../sim/engine';
 import { Mulberry32, type ComponentDefinition, type ComponentSnapshot, type Vec3 } from '../sim/types';
+import { createDiagnosticOverlay, DIAGNOSTIC_COLORS } from './diagnosticOverlay';
 import { createMaterialLibrary } from './assets/MaterialLibrary';
 import { armoredTrunk, createGeometryLibrary, reservoirGround } from './assets/GeometryLibrary';
 
@@ -442,6 +443,17 @@ export function buildSite(scene: Scene) {
     shadows.instanceColor!.needsUpdate = true;
   }
 
+  const overlay = createDiagnosticOverlay(scene);
+  // 診斷視圖僅以實例色染色既有設備；模組框沿用所屬組串狀態，電池片外觀保持原樣。
+  const diagnosticTinted = new Set(['frames', 'housings', 'stringHarness']);
+  function diagnosticColor(state: ComponentSnapshot): Color {
+    let status = state.electricalState.diagnosticStatus;
+    if (state.kind === 'module' && status === 'normal') {
+      status = tracked.get(state.downstreamId!)!.electricalState.diagnosticStatus;
+    }
+    return DIAGNOSTIC_COLORS[status];
+  }
+
   function section(index: number, start: Vector3, end: Vector3, width: number, color: Color): void {
     direction.subVectors(end, start);
     const length = direction.length();
@@ -531,13 +543,14 @@ export function buildSite(scene: Scene) {
     lines.boundingSphere = null;
   }
 
-  function update(snapshot: SimulationSnapshot, xray: number): void {
+  function update(snapshot: SimulationSnapshot, xray: number, diagnostics = false): void {
     for (const component of snapshot.components) tracked.set(component.id, component);
     for (const { mesh, parts, key } of moving) {
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
         if (!part.asset) continue;
-        const { worldPos, transform, physicalState: damage, electricalState } = tracked.get(part.asset.id)!;
+        const state = tracked.get(part.asset.id)!;
+        const { worldPos, transform, physicalState: damage, electricalState } = state;
         const detached = part.asset.kind === 'module' && Math.hypot(transform.offsetX, transform.offsetZ) > 0.6;
         position.set(worldPos.x, worldPos.y, worldPos.z);
         rotation.set(transform.tiltX + (detached ? -0.43 : 0), transform.rotY + (detached ? 0.25 : 0), transform.tiltZ);
@@ -557,6 +570,10 @@ export function buildSite(scene: Scene) {
           tint.copy(status === 'tripped' || status === 'offline' ? offline : status === 'degraded' ? high : online);
           if (status === 'notApplicable') tint.set('#48585f');
         }
+        if (diagnostics && diagnosticTinted.has(key)
+          && (state.kind === 'module' || state.kind === 'string' || state.kind === 'combiner' || state.kind === 'inverter')) {
+          tint.copy(diagnosticColor(state));
+        }
         mesh.setColorAt(i, tint);
         if (key === 'silicon') {
           heat.setX(i, damage.burning ? 1.2 : damage.hotSpot ? 0.49 : damage.severity === 'major' ? 0.18 : 0);
@@ -570,6 +587,7 @@ export function buildSite(scene: Scene) {
     heat.needsUpdate = true;
     fracture.needsUpdate = true;
     updateShadows();
+    overlay.update(tracked, diagnostics);
     updateConnections(snapshot, xray);
   }
 
@@ -578,6 +596,7 @@ export function buildSite(scene: Scene) {
     pickIds,
     update,
     updateConnections,
+    animateDiagnostics: overlay.animate,
     setShadowOpacity: (xray: number) => { m.contactShadow.uniforms.opacity.value = 0.36 * (1 - xray); },
     animateWeather: (rotationY: number) => { rotor.rotation.y = rotationY; },
   };

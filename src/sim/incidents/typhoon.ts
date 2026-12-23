@@ -10,6 +10,13 @@ export const typhoonHandler: IncidentHandler = {
     const stormStrength = Math.min(1.35, input.windSpeed / 52);
     const released = new Set<string>();
     const flipped = new Set<string>();
+    const exposedUnits = new Set<string>();
+    const flagModules = (unitId: string, inspectionRequired: boolean) => {
+      for (const panel of registry.ofKind('module')) {
+        if (panel.mountedOn !== unitId) continue;
+        registry.flag(panel.id, inspectionRequired ? { exposed: true, inspectionRequired } : { exposed: true });
+      }
+    };
     const candidates = registry.ofKind('unit').map(unit => ({
       id: unit.id,
       phase: rng.next() * Math.PI * 2,
@@ -49,6 +56,11 @@ export const typhoonHandler: IncidentHandler = {
             offsetX: wind.x * gust * 0.82,
             offsetZ: wind.z * gust * 0.82,
           });
+          // 風掀影響範圍僅標記曝露。
+          if (gust >= 0.6 && !exposedUnits.has(unit.id)) {
+            exposedUnits.add(unit.id);
+            flagModules(unit.id, false);
+          }
           if (elapsed < 3 || !released.has(unit.id) || flipped.has(unit.id) || gust < 0.72) continue;
           flipped.add(unit.id);
           const offset = 2.9 + rng.next() * 0.65;
@@ -58,7 +70,9 @@ export const typhoonHandler: IncidentHandler = {
           unit.transform.tiltX -= wind.z * 1.88;
           unit.transform.tiltZ += wind.x * 1.88;
           unit.transform.rotY += (rng.next() - 0.5) * 0.85;
-          registry.damage(unit.id, 'destroyed', { rackingSqueezed: true });
+          // 翻覆已確認支架受損，是否全損須待現場勘查。
+          registry.damage(unit.id, 'major', { rackingSqueezed: true });
+          flagModules(unit.id, true);
           ctx.emit('platformFlip', {
             zh: '失去繫纜約束的浮台被風浪抬升，翻覆並漂移。',
             en: 'A platform loses mooring restraint, lifts, flips, and drifts.',
@@ -76,6 +90,7 @@ export const typhoonHandler: IncidentHandler = {
           if (downwind && downwind.alignment * offset >= 2.4) {
             const transfer = structural.transferCollisionImpulse(unit.id, downwind.id, gust * 1.65);
             if (transfer) {
+              flagModules(downwind.id, true);
               ctx.emit('platformCollision', {
                 zh: '漂移浮台撞上鄰近浮台，衝擊傳入支架。',
                 en: 'The drifting platform strikes its neighbor and transfers impulse into the racking.',
@@ -86,17 +101,24 @@ export const typhoonHandler: IncidentHandler = {
               }, [unit.id, downwind.id]);
             }
           }
-          const attached = registry.ofKind('module').filter(panel => panel.mountedOn === unit.id);
-          const panel = attached[Math.floor(rng.next() * attached.length)];
-          if (panel?.downstreamId) {
-            registry.damage(panel.id, 'destroyed', { shattered: true });
-            panel.transform.upliftY += 0.35;
-            panel.transform.offsetX += wind.x * 0.9;
-            panel.transform.offsetZ += wind.z * 0.9;
-            ctx.trip(panel.downstreamId, 'groundFault', {
-              zh: '翻覆浮台上的模組破損，所屬直流串列跳脫。',
-              en: 'A module breaks on the overturned platform and its DC string trips.',
-            }, [unit.id, panel.id]);
+          // 下風側邊緣先著水受壓：僅這些模組列為確認受損，其餘待檢。
+          const downwindReach = (panel: { position: { x: number; z: number } }) =>
+            (panel.position.x - unit.position.x) * wind.x + (panel.position.z - unit.position.z) * wind.z;
+          const crushed = registry.ofKind('module')
+            .filter(panel => panel.mountedOn === unit.id)
+            .sort((a, b) => downwindReach(b) - downwindReach(a))
+            .slice(0, 6 + Math.floor(rng.next() * 4));
+          for (const panel of crushed) registry.damage(panel.id, 'destroyed', { shattered: true });
+          const detached = crushed[0];
+          detached.transform.upliftY += 0.35;
+          detached.transform.offsetX += wind.x * 0.9;
+          detached.transform.offsetZ += wind.z * 0.9;
+          for (const string of registry.ofKind('string')) {
+            if (string.mountedOn !== unit.id) continue;
+            ctx.trip(string.id, 'groundFault', {
+              zh: '翻覆浮台上的模組壓損與線路受扯，所屬直流串列跳脫。',
+              en: 'Crushed modules and strained wiring on the overturned platform trip the DC string.',
+            }, [unit.id]);
           }
         }
 
@@ -107,6 +129,7 @@ export const typhoonHandler: IncidentHandler = {
           const waveLoad = intensity * (0.35 + exposure * 1.52) * (0.88 + 0.12 * Math.sin(elapsed * 4.6) ** 2);
           if (structural.updateMooringTension(id, waveLoad, ctx.dt).newlySnapped) {
             released.add(unitId);
+            flagModules(unitId, true);
             ctx.emit('mooringSnap', {
               zh: '繫纜張力超過承載上限，繫纜斷裂。',
               en: 'Mooring tension exceeds its limit and the line snaps.',

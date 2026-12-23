@@ -1,16 +1,18 @@
 import { DEFAULT_SEED, SITE_RATINGS } from '../sim/config';
 import type { SimulationSnapshot } from '../sim/engine';
-import type { Vec3 } from '../sim/types';
+import type { IncidentType, Vec3 } from '../sim/types';
+import { createLossPanel } from './lossPanel';
 import type { CameraPreset } from '../render/sceneManager';
 import { translate, type CopyKey, type Language } from './i18n';
 
-export type Incident = 'fire' | 'impact' | 'typhoon';
-const WIND_DEFAULTS: Record<Incident, number> = { fire: 6, impact: 0, typhoon: 52 };
+export type Incident = IncidentType;
+const WIND_DEFAULTS: Record<Incident, number> = { fire: 6, impact: 0, typhoon: 52, partialSinking: 0, waterIngress: 0 };
 const number = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
 const decimal = (value: number) => value.toFixed(1);
 
 interface Actions {
   setXray: (enabled: boolean) => void;
+  setDiagnostics: (enabled: boolean) => void;
   setCameraPreset: (preset: CameraPreset) => void;
   onPause: () => void;
   onReplay: () => void;
@@ -52,6 +54,12 @@ export function createHud(actions: Actions) {
   let lang: Language = 'zh';
   let incident: Incident = 'fire';
   let xray = false;
+  let diagnostics = false;
+  const diagnosticsButton = element<HTMLButtonElement>('diagnostics');
+  const lossPanel = createLossPanel(() => lang);
+  /** 指引顯示的事故：最近一次點選的按鈕或最近一次觸發者。 */
+  let focus: Incident | undefined;
+  let focusedEventIncident = 0;
   let panelOpen = false;
   let latestSnapshot: SimulationSnapshot | undefined;
   let target: { point: Vec3; id?: string } | undefined;
@@ -71,6 +79,11 @@ export function createHud(actions: Actions) {
     pdSignature = '';
     if (latestSnapshot) update(latestSnapshot);
     updateTarget();
+  }
+  function setDiagnostics(enabled: boolean): void {
+    diagnostics = enabled;
+    diagnosticsButton.setAttribute('aria-pressed', String(enabled));
+    element('diag-key').hidden = !enabled;
   }
   function setMobilePanelOpen(enabled: boolean): void {
     panelOpen = enabled;
@@ -105,10 +118,17 @@ export function createHud(actions: Actions) {
       : causalEvents.length ? 'complete' : 'standby';
     viewport.dataset.status = status;
     text('status', translate(status, lang));
-    const lastIncident = causalEvents.at(-1)?.incidentType;
-    const focus = lastIncident === 'fire' || lastIncident === 'impact' || lastIncident === 'typhoon'
-      ? lastIncident : incident;
-    text('prevention-note', translate(`${focus}Focus`, lang));
+    const lastEvent = causalEvents.at(-1);
+    const lastId = lastEvent?.incidentId ?? 0;
+    if (lastId !== focusedEventIncident) {
+      focusedEventIncident = lastId;
+      focus = lastEvent && Object.hasOwn(WIND_DEFAULTS, lastEvent.incidentType)
+        ? lastEvent.incidentType as Incident : undefined;
+    }
+    const active = focus ?? incident;
+    text('prevention-note', translate(`${active}Focus`, lang));
+    lossPanel.update(snapshot, active, lang);
+    text('diag-summary', `${translate('panels', lang)} ${loss.physicallyDamagedPanels} · ${translate('unavailable', lang)} ${decimal(loss.unavailableAcKw)} kW`);
     const tenths = Math.floor(time * 10 + 1e-6);
     const minutes = String(Math.floor(tenths / 600)).padStart(2, '0');
     const seconds = decimal((tenths % 600) / 10).padStart(4, '0');
@@ -188,6 +208,7 @@ export function createHud(actions: Actions) {
   for (const button of incidents) {
     button.addEventListener('click', () => {
       incident = button.dataset.incident as Incident;
+      focus = incident;
       wind.value = String(windByIncident[incident]);
       text('wind-value', `${wind.value} m/s`);
       if (latestSnapshot) update(latestSnapshot);
@@ -195,6 +216,7 @@ export function createHud(actions: Actions) {
     });
   }
   xrayButton.addEventListener('click', () => actions.setXray(!xray));
+  diagnosticsButton.addEventListener('click', () => actions.setDiagnostics(!diagnostics));
   panelToggle.addEventListener('click', () => {
     setMobilePanelOpen(!panelOpen);
     if (panelOpen) panelClose.focus();
@@ -215,7 +237,7 @@ export function createHud(actions: Actions) {
   setLang('zh');
 
   return {
-    setLang, setXray, setMobilePanelOpen, setCameraPreset, update, invalidateLog, getSeed,
+    setLang, setXray, setDiagnostics, setMobilePanelOpen, resetAssessment: lossPanel.reset, setCameraPreset, update, invalidateLog, getSeed,
     showTarget(point?: Vec3, id?: string) { target = point ? { point: { ...point }, id } : undefined; updateTarget(); },
     getIncident: () => incident,
     getWind: () => wind.valueAsNumber,

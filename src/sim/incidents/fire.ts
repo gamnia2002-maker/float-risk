@@ -48,6 +48,11 @@ export const fireHandler: IncidentHandler = {
       ignited.set(panel.id, { panel, ignitedAt: elapsed, spread: false });
       registry.damage(panel.id, 'destroyed', { burning: true, hotSpot: true });
       const point = registry.getWorldPosition(panel);
+      // 熱影響範圍：3.5 m 內列為曝露，2.2 m 內另需 EL／IR 檢測。
+      for (const nearby of spatial.findWithinRadius(point, 3.5, item => item.kind === 'module')) {
+        const close = distanceSquared(point, registry.getWorldPosition(nearby)) <= 2.2 ** 2;
+        registry.flag(nearby.id, close ? { exposed: true, inspectionRequired: true } : { exposed: true });
+      }
       ctx.effect('flame', point, 3, 0.8, panel.id);
       ctx.effect('smoke', point, 8, 0.9, panel.id);
       ctx.emit(cause ? 'fireSpread' : 'ignition', cause ? {

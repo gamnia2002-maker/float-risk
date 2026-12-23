@@ -57,6 +57,11 @@ export class ComponentRegistry implements Iterable<ComponentState> {
     Object.assign(state, changes);
   }
 
+  /** 標記曝露或待檢，不提升受損等級。 */
+  flag(id: string, changes: Partial<Pick<PhysicalState, 'exposed' | 'inspectionRequired' | 'submerged'>>): void {
+    Object.assign(this.require(id).physicalState, changes);
+  }
+
   addMotion(id: string, delta: Partial<TransformDelta>): void {
     this.motion.set(id, combineTransform(this.motion.get(id) ?? emptyTransform(), delta));
   }
@@ -130,8 +135,9 @@ export class ComponentRegistry implements Iterable<ComponentState> {
         physicalState: {
           severity: 'intact', burning: false, melted: false, punctured: false, rackingSqueezed: false,
           microCracked: false, shattered: false, hotSpot: false, snapped: false, tension: 0,
+          exposed: false, inspectionRequired: false, submerged: false,
         },
-        electricalState: { status: 'notApplicable', tripReason: null, availableDcKwp: 0, availableAcKw: 0 },
+        electricalState: { status: 'notApplicable', tripReason: null, availableDcKwp: 0, availableAcKw: 0, diagnosticStatus: 'normal' },
         transform: emptyTransform(),
       };
       this.components.set(component.id, component);

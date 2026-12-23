@@ -177,7 +177,7 @@ describe('事故與損失 / Incidents and loss', () => {
     expect(loss.pdBreakdown.every(item => damagedIds.includes(item.componentId) && item.amountTwd > 0)).toBe(true);
     expect(loss.propertyDamageTwd).toBe(loss.pdBreakdown.reduce((total, entry) => total + entry.amountTwd, 0));
     expect(loss.biEstimate).toBe(loss.unavailableAcKw * CLAIMS_PARAMETERS.dailyPeakSunHours
-      * CLAIMS_PARAMETERS.feedInTariffTwdPerKwh * loss.estimatedRepairDays);
+      * CLAIMS_PARAMETERS.performanceRatio * CLAIMS_PARAMETERS.feedInTariffTwdPerKwh * loss.estimatedRepairDays);
     expect(snapshot.causalEvents.every(event => event.zh.length && event.en.length)).toBe(true);
   });
 
@@ -306,6 +306,281 @@ describe('固定時間步與延伸功能 / Fixed timestep and extension', () => 
     expect(Array.from({ length: 4 }, () => rng.next())).toEqual(initial);
     rng.reset(321);
     expect(rng.next()).toBe(new Mulberry32(321).next());
+  });
+});
+
+const ALL_TYPES = ['fire', 'impact', 'typhoon', 'partialSinking', 'waterIngress'] as const;
+
+/** 依事故類型給定一組固定觸發條件。 */
+function trigger(engine: SimulationEngine, type: string, seed = 28) {
+  incidentAt(engine, type, 'MOD-U06-12', type === 'typhoon' ? { seed, windSpeed: 57, windDirDeg: 90 } : { seed });
+}
+
+function assertDimensions(snapshot: SimulationSnapshot) {
+  const { loss } = snapshot;
+  const { confirmedPhysicalDamage: confirmed, suspectedDamage: suspected, incidentExposed: exposed } = loss;
+  const ids = (group: typeof confirmed) => [...group.moduleIds, ...group.unitIds, ...group.equipmentIds];
+  for (const group of [confirmed, suspected, exposed]) {
+    expect(group.moduleCount).toBe(group.moduleIds.length);
+    expect(group.unitCount).toBe(group.unitIds.length);
+    expect(new Set(ids(group)).size).toBe(ids(group).length);
+  }
+  const exposedIds = new Set(ids(exposed));
+  const confirmedIds = new Set(ids(confirmed));
+  expect(ids(suspected).filter(id => confirmedIds.has(id))).toEqual([]);
+  expect([...ids(confirmed), ...ids(suspected)].filter(id => !exposedIds.has(id))).toEqual([]);
+  expect(loss.physicallyDamagedPanels).toBe(confirmed.moduleCount);
+  expect(loss.physicallyDamagedUnits).toBe(confirmed.unitCount);
+  expect(loss.pdBreakdown.every(item => confirmedIds.has(item.componentId))).toBe(true);
+  const outage = loss.electricallyUnavailable;
+  expect(new Set(outage.moduleIds).size).toBe(outage.moduleCount);
+  expect(outage.dcKwp).toBeCloseTo(outage.moduleCount * 0.6);
+  expect(outage.dcKwp).toBe(loss.unavailableDcKwp);
+  expect(outage.acKw).toBe(loss.unavailableAcKw);
+  expect(outage.dcKwp).toBeLessThanOrEqual(SITE_RATINGS.dcKwp);
+  expect(outage.acKw).toBeLessThanOrEqual(SITE_RATINGS.acKw);
+}
+
+describe('四維損失分類 / Four-dimension loss classification', () => {
+  it('五種事故皆已註冊 / Registers all five incidents', () => {
+    const engine = new SimulationEngine();
+    for (const type of ALL_TYPES) expect(() => trigger(engine, type)).not.toThrow();
+  });
+
+  it.each(ALL_TYPES)('維度一致且確認與疑似互斥 / Keeps dimensions consistent for %s', type => {
+    const engine = new SimulationEngine();
+    trigger(engine, type);
+    engine.step(16);
+    const snapshot = engine.getSnapshot();
+    expect(snapshot.loss.incidentExposed.moduleCount + snapshot.loss.incidentExposed.equipmentIds.length).toBeGreaterThan(0);
+    assertDimensions(snapshot);
+  });
+
+  it('微裂紋風險列為疑似而非確認 / Treats microcrack risk as suspected only', () => {
+    const engine = new SimulationEngine();
+    incidentAt(engine, 'impact', 'MOD-U01-01');
+    const { loss } = engine.getSnapshot();
+    expect(loss.confirmedPhysicalDamage.moduleIds).toContain('MOD-U01-01');
+    expect(loss.suspectedDamage.moduleIds).toContain('MOD-U01-07');
+    expect(loss.confirmedPhysicalDamage.moduleIds).not.toContain('MOD-U01-07');
+    expect(loss.pdBreakdown.map(item => item.componentId)).not.toContain('MOD-U01-07');
+  });
+
+  it('燒毀與熱曝露分開計列 / Separates burned modules from heat-exposed ones', () => {
+    const engine = new SimulationEngine();
+    incidentAt(engine, 'fire', 'MOD-U06-12');
+    const { loss } = engine.getSnapshot();
+    expect(loss.confirmedPhysicalDamage.moduleIds).toEqual(['MOD-U06-12']);
+    expect(loss.suspectedDamage.moduleCount).toBe(3);
+    expect(loss.incidentExposed.moduleCount).toBeGreaterThan(4);
+  });
+
+  it('翻覆浮台僅壓損模組確認受損 / Confirms only crushed modules on an overturned platform', () => {
+    const engine = new SimulationEngine();
+    incidentAt(engine, 'typhoon', 'U06', { windSpeed: 58, windDirDeg: 90 });
+    engine.step(16);
+    const snapshot = engine.getSnapshot();
+    const flipped = snapshot.causalEvents.filter(event => event.code === 'platformFlip').map(event => event.componentIds[0]);
+    expect(flipped.length).toBeGreaterThan(0);
+    for (const unit of flipped) {
+      const onUnit = (ids: string[]) => ids.filter(id => id.startsWith(`MOD-${unit}-`)).length;
+      const crushed = onUnit(snapshot.loss.confirmedPhysicalDamage.moduleIds);
+      expect(crushed).toBeGreaterThanOrEqual(6);
+      expect(crushed).toBeLessThanOrEqual(9);
+      expect(onUnit(snapshot.loss.suspectedDamage.moduleIds)).toBe(24 - crushed);
+      expect(onUnit(snapshot.loss.incidentExposed.moduleIds)).toBe(24);
+      expect(onUnit(snapshot.loss.electricallyUnavailable.moduleIds)).toBe(24);
+      expect(component(snapshot, unit).physicalState.severity).toBe('major');
+    }
+  });
+});
+
+describe('局部下沉 / Partial sinking', () => {
+  function sink() {
+    const engine = new SimulationEngine();
+    incidentAt(engine, 'partialSinking', 'MOD-U06-01');
+    engine.step(15);
+    return engine.getSnapshot();
+  }
+
+  it('不對稱傾斜並在超載時連鎖變形 / Lists asymmetrically and cascades on overload', () => {
+    const snapshot = sink();
+    const { transform, physicalState } = component(snapshot, 'U06');
+    expect(physicalState).toMatchObject({ punctured: true, severity: 'major' });
+    expect(transform.sinkY).toBeGreaterThan(0.5);
+    expect(transform.tiltX).toBeLessThan(-0.1);
+    expect(transform.tiltZ).toBeGreaterThan(0.1);
+    expect(component(snapshot, 'U05').transform.sinkY).toBeGreaterThan(0);
+    expect(component(snapshot, 'U07').transform.sinkY).toBe(0);
+    expect(snapshot.structuralLinks.some(link => link.kind === 'coupler' && link.snapped)).toBe(true);
+    expect(snapshot.causalEvents.map(event => event.code))
+      .toEqual(expect.arrayContaining(['floatIngress', 'cascadeDeformation', 'couplerShear', 'groundFault']));
+    expect(snapshot.activeIncidentIds).toEqual([]);
+  });
+
+  it('區分浸水、待檢、確認與停電 / Separates submerged, suspected, confirmed, and unavailable', () => {
+    const snapshot = sink();
+    const submerged = snapshot.components.filter(item => item.kind === 'module' && item.physicalState.submerged);
+    const { loss } = snapshot;
+    expect(submerged.length).toBeGreaterThan(0);
+    expect(submerged.every(item => loss.suspectedDamage.moduleIds.includes(item.id))).toBe(true);
+    expect(loss.incidentExposed.moduleCount).toBeGreaterThan(loss.suspectedDamage.moduleCount);
+    expect(loss.confirmedPhysicalDamage.moduleCount).toBe(0);
+    expect(loss.confirmedPhysicalDamage.unitIds).toContain('U06');
+    expect(component(snapshot, 'CB-01').electricalState.status).toBe('tripped');
+    expect(loss.electricallyUnavailable).toMatchObject({ dcKwp: 57.6, acKw: 50, moduleCount: 96 });
+  });
+});
+
+describe('進水與絕緣故障 / Water ingress and insulation fault', () => {
+  it('絕緣電阻平滑下降並標示情境門檻 / Trends insulation resistance down against a scenario threshold', () => {
+    const engine = new SimulationEngine();
+    expect(engine.getSnapshot().insulationTelemetry).toMatchObject({ trend: [], alertActive: false, affectedComponentId: null });
+    incidentAt(engine, 'waterIngress', 'CB-01');
+    engine.step(13);
+    const telemetry = engine.getSnapshot().insulationTelemetry;
+    expect(telemetry.thresholdLabel).toEqual({ zh: '情境模擬門檻', en: 'Scenario simulation threshold' });
+    expect(telemetry.affectedComponentId).toBe('CB-01');
+    expect(telemetry.alertActive).toBe(true);
+    expect(telemetry.currentRisoMohm).toBeLessThan(0.2);
+    expect(telemetry.trend.length).toBeGreaterThan(20);
+    expect(telemetry.trend[0].risoMohm).toBeGreaterThan(telemetry.thresholdMohm);
+    expect(telemetry.trend.every((sample, index) => index === 0
+      || (sample.time > telemetry.trend[index - 1].time && sample.risoMohm < telemetry.trend[index - 1].risoMohm))).toBe(true);
+  });
+
+  it('依序預警、故障、隔離 / Progresses from warning to fault to isolation', () => {
+    const engine = new SimulationEngine();
+    const state = (id: string) => component(engine.getSnapshot(), id).electricalState;
+    incidentAt(engine, 'waterIngress', 'CB-01');
+    engine.step(4);
+    for (const id of ['CB-01', 'STR-01', 'INV-01', 'AC-TRUNK-01']) expect(state(id).diagnosticStatus).toBe('insulationWarning');
+    expect(engine.getSnapshot().loss.unavailableAcKw).toBe(0);
+    for (let tick = 0; tick < 150 && !engine.registry.require('CB-01').electricalState.tripReason; tick++) engine.step();
+    expect(state('CB-01')).toMatchObject({ diagnosticStatus: 'faulted', tripReason: 'insulationFault' });
+    engine.step(3);
+    expect(state('CB-01').diagnosticStatus).toBe('faulted');
+    for (const id of ['STR-01', 'INV-01', 'AC-TRUNK-01', 'CB-03']) expect(state(id).diagnosticStatus).toBe('isolated');
+    expect(state('INV-02').diagnosticStatus).toBe('normal');
+    expect(state('CB-01').risoMohm).toBeLessThan(1);
+  });
+
+  it('外觀完好的停電不計實體受損 / Never counts an insulation outage as physical damage', () => {
+    const engine = new SimulationEngine();
+    incidentAt(engine, 'waterIngress', 'CB-01');
+    engine.step(13);
+    const { loss } = engine.getSnapshot();
+    expect(loss.confirmedPhysicalDamage).toEqual({ moduleCount: 0, unitCount: 0, moduleIds: [], unitIds: [], equipmentIds: [] });
+    expect(loss).toMatchObject({ physicallyDamagedPanels: 0, pdBreakdown: [], propertyDamageTwd: 0 });
+    expect(loss.electricallyUnavailable).toMatchObject({ dcKwp: 115.2, acKw: 100, moduleCount: 192 });
+    expect(loss.suspectedDamage.equipmentIds).toEqual(['CB-01']);
+    expect(loss.suspectedDamage.moduleCount).toBe(0);
+    expect(loss.biEstimate).toBeGreaterThan(0);
+  });
+
+  it('接頭進水僅該串模組待檢 / Limits pending modules to the wet connector string', () => {
+    const engine = new SimulationEngine();
+    incidentAt(engine, 'waterIngress', 'MOD-U01-01');
+    engine.step(13);
+    const snapshot = engine.getSnapshot();
+    expect(snapshot.insulationTelemetry.affectedComponentId).toBe('STR-01');
+    expect(snapshot.loss.suspectedDamage.moduleCount).toBe(12);
+    expect(snapshot.loss.incidentExposed.moduleCount).toBe(12);
+    expect(snapshot.loss.confirmedPhysicalDamage.moduleCount).toBe(0);
+  });
+});
+
+describe('五事故整合 / All five incidents together', () => {
+  function runAll(engine: SimulationEngine) {
+    for (const type of ALL_TYPES) {
+      trigger(engine, type);
+      engine.step(2);
+    }
+    engine.step(14);
+  }
+
+  it('疊加事故不重複計損 / Does not double count overlapping incidents', () => {
+    const engine = new SimulationEngine();
+    runAll(engine);
+    const snapshot = engine.getSnapshot();
+    assertDimensions(snapshot);
+    expect(new Set(snapshot.loss.pdBreakdown.map(item => item.componentId)).size).toBe(snapshot.loss.pdBreakdown.length);
+  });
+
+  it('逐步重播結果一致 / Replays all five deterministically', () => {
+    const engine = new SimulationEngine();
+    runAll(engine);
+    const original = engine.getSnapshot();
+    engine.replay();
+    for (let tick = 0; tick < original.tick; tick++) engine.step();
+    expect(engine.getSnapshot()).toEqual(original);
+  });
+
+  it('二十次重設零殘留 / Leaves no residue across twenty resets', () => {
+    const engine = new SimulationEngine();
+    const clean = engine.getSnapshot();
+    for (let cycle = 0; cycle < 20; cycle++) {
+      trigger(engine, ALL_TYPES[cycle % ALL_TYPES.length], cycle);
+      engine.step(7);
+      expect(engine.getSnapshot().causalEvents.length).toBeGreaterThan(0);
+      engine.reset();
+      expect(engine.getSnapshot()).toEqual(clean);
+    }
+  });
+});
+
+describe('稽核回歸 / Audit regressions', () => {
+  it('局部下沉不因其他事故的串列故障跳脫無關匯流箱 / Ignores pre-existing string trips', () => {
+    const engine = new SimulationEngine();
+    for (const id of ['STR-05', 'STR-06', 'STR-07']) engine.electrical.trip(id, 'groundFault');
+    incidentAt(engine, 'partialSinking', 'MOD-U06-01');
+    engine.step(15);
+    expect(engine.registry.require('CB-01').electricalState.tripReason).toBe('protection');
+    expect(engine.registry.require('CB-02').electricalState.tripReason).toBeNull();
+
+    // 同一浮台反覆下沉不得無限累加。
+    engine.reset();
+    for (let seed = 0; seed < 6; seed++) {
+      incidentAt(engine, 'partialSinking', 'MOD-U06-01', { seed });
+      engine.step(15);
+    }
+    const { transform } = engine.registry.require('U06');
+    expect(transform.sinkY).toBeGreaterThan(0.5);
+    expect(transform.sinkY).toBeLessThanOrEqual(0.62);
+    expect(Math.abs(transform.tiltX)).toBeLessThanOrEqual(0.2);
+    expect(Math.abs(transform.tiltZ)).toBeLessThanOrEqual(0.2);
+  });
+
+  it('進水保留故障標記與最低絕緣電阻 / Keeps the fault marker and the lowest shared RISO', () => {
+    const engine = new SimulationEngine();
+    incidentAt(engine, 'waterIngress', 'AC-TRUNK-01');
+    engine.step(13);
+    expect(engine.registry.require('AC-TRUNK-01').electricalState.diagnosticStatus).toBe('faulted');
+    engine.electrical.setDiagnostic('AC-TRUNK-01', 'isolated');
+    expect(engine.registry.require('AC-TRUNK-01').electricalState.diagnosticStatus).toBe('faulted');
+
+    // 同一變流器的第二起進水不得抬高共用絕緣電阻。
+    engine.reset();
+    incidentAt(engine, 'waterIngress', 'CB-01');
+    engine.step(13);
+    const riso = () => engine.registry.require('INV-01').electricalState.risoMohm!;
+    const lowest = riso();
+    incidentAt(engine, 'waterIngress', 'CB-03');
+    engine.step();
+    expect(riso()).toBe(lowest);
+  });
+
+  it('隔離後受損或故障升級為故障點 / Promotes isolated assets after damage or a real fault', () => {
+    const engine = new SimulationEngine();
+    const status = (id: string) => engine.registry.require(id).electricalState.diagnosticStatus;
+    engine.electrical.trip('STR-01', 'protection');
+    engine.electrical.trip('STR-02', 'protection');
+    engine.step();
+    expect([status('STR-01'), status('STR-02')]).toEqual(['isolated', 'isolated']);
+    engine.registry.damage('STR-01', 'minor');
+    engine.electrical.trip('STR-02', 'groundFault');
+    engine.step();
+    expect([status('STR-01'), status('STR-02')]).toEqual(['faulted', 'faulted']);
   });
 });
 

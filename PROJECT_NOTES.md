@@ -91,3 +91,31 @@ node scripts/capture-phase15-compare.mjs after # 固定 6 鏡位截圖與效能�
 - **正式網址**：`https://gamnia2002-maker.github.io/float-risk/`
 - **目前狀態**：已正式上線（GitHub Pages Actions 自動建置部署 `dist/`）。
 - **本次合併與部署用量**：Codex 0 tokens，Claude Code 0%。
+
+## 8. Phase 2 事故模擬與理賠智慧升級（分支 `feature/phase-2-loss-intelligence`，PR #2 待審核）
+### 8.1 核心架構與五大事故升級
+- **第 4 種事故「局部沉沒（`partialSinking`）」**（`src/sim/incidents/partialSinking.ts`）：採用簡化浮力與彈簧阻尼模型，模擬浮筒破損進水造成浮力失衡、浮台不對稱傾斜下沉、連接銷與繫泊纜繩受力拉扯及超載時相鄰單元連鎖變形，並與模組／接頭浸水保護跳脫連動，且針對重複觸發設下沉與傾角上限。
+- **第 5 種事故「進水與絕緣故障（`waterIngress`）」**（`src/sim/incidents/waterIngress.ts`）：模擬電纜、接頭或直流匯流箱進水受潮導致絕緣電阻 RISO 隨時間平滑下降（50 MΩ 至 0.05 MΩ 模擬趨勢）並觸發情境模擬門檻跳脫與迴路隔離（明確標註為「情境模擬門檻 / Scenario simulation threshold」，不寫死為通用標準）；嚴格不誤計任何實體燒毀模組。
+- **四維損失分類與颱風翻覆校準**（`src/sim/types.ts`、`src/sim/electricalGraph.ts`、`src/sim/incidents/typhoon.ts`）：拆分「明確實體損傷」、「疑似受損待檢測（EL／絕緣）」、「事故暴露模組」與「電氣不可用（DC kWp / AC kW）」四個獨立維度，確保整組 24 片翻覆情境僅將壓損模組計入明確損傷、其餘列為待檢，不低估亦不提前認列全損，零重複計損。
+- **電氣診斷視圖**（`src/render/diagnosticOverlay.ts`、`src/render/sceneManager.ts`）：零改動 Phase 1.5 核准的 `src/render/assets/` 3D 模型與材質，以輕量覆蓋層依顏色區分「正常（綠）／絕緣預警（琥珀）／故障（紅）／已隔離（紫）」迴路，直觀呈現外觀完好卻大範圍停電的隱性 BI 損失。
+- **獨立 `LossCalculator` 與進階理賠試算面板**（`src/sim/lossCalculator.ts`、`src/ui/lossPanel.ts`）：完全抽離 Three.js，支援即時編輯 PD（更換模組數、待檢模組數、單片重置價、其他設備修復費、檢測與查勘費、固定自負額）與 BI（不可用 AC 容量、修復天數、每日峰值日照、性能比 PR、售電費率、BI 等待期）參數，具備嚴格負數與極值防護（自負額 >= PD 毛額時淨額歸零；等待期 >= 修復天數時淨額歸零；+Infinity 防護），並附中英文示範假設聲明。
+- **匯出與五大事故查勘損防指引**（`src/sim/exporters.ts`、`src/sim/surveyGuidance.ts`）：支援一鍵複製繁中／英文簡報摘要、下載 JSON 完整紀錄、下載 UTF-8 BOM CSV 明細（含中文化標籤與四維分類列），以及五大事故專屬建議性查勘清單與損防建議（零公司名稱，保留 Gary Chen 署名）。
+
+### 8.2 Opus 5.6 獨立 Worktree 核心邏輯審查與修正
+- 於獨立暫存 worktree（`/tmp/float-risk-p2-review`，已於審查後清除）以 **Claude Code Opus 5.6（`high`，唯讀審查）** 稽核核心引擎、四維分類、PD／BI 公式與測試覆蓋率，共回報 3 項 High、4 項 Medium 與 5 項 Low 發現。
+- 由 **Sonnet 5.6（`medium`）** 統一修正並補齊回歸測試：對齊主面板與試算器 BI（納入 PR 0.8）、修正局部沉沒僅依本事故跳脫組串決定匯流箱跳脫（H2）、保護故障點不被隔離狀態覆蓋（H3／L1）、上限防護重複沉沒（M1）、修正 +Infinity 自負額／等待期邊界（M2）、多次進水保留最低 RISO（M3）、主面板明確標註「不含查勘費」（M4）、修正匯出浮點四捨五入與 CSV 中文化及四維摘要列（L3／L4／L5）。
+
+### 8.3 Phase 2 效能、測試與用量驗證（2026-12-23 實測）
+- **效能實測（未動 3D 美術資產）**：
+  - Draw Calls：待機 **34** / 局部沉沒 **35** / 電氣診斷視圖開啟 **36**（硬上限 < 45）。
+  - 可見三角形：待機 **141,670** / 局部沉沒 **141,766** / 電氣診斷視圖開啟 **144,046**（硬上限 < 180,000，E2E < 150,000）。
+  - 初始載入 gzip 大小：**185.52 kB**（HTML 4.48 kB + CSS 4.43 kB + App JS 50.46 kB + Three.js 126.15 kB；硬上限 < 500 kB）。
+  - 手機 DPR 上限：**1.5**（iPhone 390 WebKit 實測）。
+- **自動化測試**：
+  - **Vitest**：`61 / 61` 全數通過（`simulation.test.ts` 38 項 + `lossCalculator.test.ts` 23 項）。
+  - **Playwright E2E**：`42 / 42` 全數通過（Desktop `1440×900` Chromium、iPhone `390×844` WebKit、Small `375×667` WebKit 各 14 項，**0 console 錯誤、0 page 錯誤、0 外部網路請求**）。
+  - **文案與字元檢查**：掃描 `src/`、`index.html`、`PROJECT_NOTES.md` 共 33 檔，**0 簡體字、0 破折號、0 公司名稱**。
+- **關鍵截圖**：`/workspace/float-risk-shots/phase2/01-partial-sinking.png` 至 `05-en-phase2.png`（5 張皆已人工檢視通過）。
+- **工具與額度紀錄**：
+  - **Claude Code**：累計使用 **33%**（5 小時窗口由 11% 增至 44%，重置時間 2026-12-23 13:40 UTC+8；7 天窗口由 12% 增至 16%，+4%，重置時間 2026-12-24 23:00 UTC+8）。明細：Sonnet 5.6 **26%**（Pass 1 high 8% + Pass 2 medium 12% + Pass 4 medium 6%）、Opus 5.6 **7%**（Pass 3 high 獨立審查）。低於 50% 檢查點與 60% 硬上限。
+  - **Codex CLI**：**0 tokens**（未啟用）。

@@ -97,6 +97,16 @@ export class StructuralGraph {
     return { couplerId: link.id, sheared, transferredImpulse };
   }
 
+  /** 浮台高低差造成的連接銷拉剪載重，達上限即剪斷。 */
+  updateCouplerLoad(from: string, to: string, load: number, shearLimit: number): { id: string; newlySheared: boolean } | undefined {
+    const link = this.couplers.get(from)?.find(candidate => candidate.from === to || candidate.to === to);
+    if (!link || link.snapped) return undefined;
+    link.load = Math.max(0, load);
+    link.peakLoad = Math.max(link.peakLoad, link.load);
+    const newlySheared = link.load >= shearLimit && this.shearCoupler(link.id);
+    return { id: link.id, newlySheared };
+  }
+
   updateMooringTension(id: string, waveLoad: number, dt: number): { tension: number; newlySnapped: boolean } {
     const link = this.moorings.get(id);
     if (!link) throw new Error(`找不到繫纜 / Unknown mooring line: ${id}`);

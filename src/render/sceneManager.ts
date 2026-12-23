@@ -85,6 +85,8 @@ export function createSceneManager(canvas: HTMLCanvasElement, onTarget: (positio
   let ambientTime = 0;
   let ringStart = -Infinity;
   let lastSnapshot: SimulationSnapshot | undefined;
+  let diagnostics = false;
+  let diagnosticsDirty = false;
   let lastFrame = performance.now();
   let samplingTime = 0;
   let sampledFrames = 0;
@@ -194,6 +196,10 @@ export function createSceneManager(canvas: HTMLCanvasElement, onTarget: (positio
       controls.update();
     },
     setXray: (enabled: boolean) => { xrayTarget = Number(enabled); },
+    setDiagnostics(enabled: boolean) {
+      diagnosticsDirty ||= diagnostics !== enabled;
+      diagnostics = enabled;
+    },
     showTarget(point: Vec3) {
       ring.position.set(point.x, point.y + 0.05, point.z);
       ringStart = performance.now();
@@ -220,14 +226,15 @@ export function createSceneManager(canvas: HTMLCanvasElement, onTarget: (positio
       const previousXray = xray;
       xray = reducedMotion.matches ? xrayTarget : xray + (xrayTarget - xray) * (1 - Math.exp(-delta * 9));
       if (Math.abs(xrayTarget - xray) < 0.003) xray = xrayTarget;
-      if (snapshot !== lastSnapshot) {
+      if (snapshot !== lastSnapshot || diagnosticsDirty) {
         const previous = lastSnapshot;
         lastSnapshot = snapshot;
         snapshotReceivedAt = now;
-        const changed = !previous || snapshot.tick < previous.tick
+        const changed = diagnosticsDirty || !previous || snapshot.tick < previous.tick
           || previous.causalEvents.length !== snapshot.causalEvents.length
           || previous.activeIncidentIds.length > 0 || snapshot.activeIncidentIds.length > 0;
-        if (changed) site.update(snapshot, xray);
+        diagnosticsDirty = false;
+        if (changed) site.update(snapshot, xray, diagnostics);
         else if (xray !== previousXray) site.updateConnections(snapshot, xray);
         updateWaterMaterial(waterMaterial, snapshot, xray);
       } else if (xray !== previousXray) {
@@ -244,6 +251,7 @@ export function createSceneManager(canvas: HTMLCanvasElement, onTarget: (positio
       waterMaterial.uniforms.uXrayMode.value = xray;
       site.setShadowOpacity(xray);
       site.animateWeather(rotorAngle);
+      site.animateDiagnostics(reducedMotion.matches ? 0 : ambientTime);
       particles.update(snapshot.effects, time, snapshot.environment);
       if (ring.visible) {
         const age = Math.max(0, (now - ringStart) / 950);

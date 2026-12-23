@@ -33,6 +33,7 @@ export interface IncidentContext {
   effect(kind: EffectKind, worldPos: Vec3, duration: number, strength: number, componentId?: string): void;
   trip(id: string, reason: TripReason, text: BilingualText, causes?: readonly string[]): boolean;
   setEnvironment(environment: EnvironmentState): void;
+  recordInsulation(componentId: string, risoMohm: number, sample: boolean): void;
 }
 
 export interface ActiveIncident {

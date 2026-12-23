@@ -1,6 +1,9 @@
 import { CLAIMS_PARAMETERS, SITE_RATINGS } from './config';
 import { ComponentRegistry } from './registry';
-import { DAMAGE_ORDER, type ComponentKind, type ComponentState, type DamageSeverity, type LossSummary, type TripReason } from './types';
+import {
+  DAMAGE_ORDER, type AssetGroup, type ComponentKind, type ComponentState, type DamageSeverity,
+  type DiagnosticStatus, type LossSummary, type TripReason,
+} from './types';
 
 const ELECTRICAL_ORDER: readonly ComponentKind[] = [
   'module', 'string', 'combiner', 'inverter', 'acTrunk',
@@ -10,6 +13,16 @@ const ELECTRICAL_ORDER: readonly ComponentKind[] = [
 interface ElectricalEdge {
   from: string;
   to: string;
+}
+
+function emptyGroup(): AssetGroup {
+  return { moduleCount: 0, unitCount: 0, moduleIds: [], unitIds: [], equipmentIds: [] };
+}
+
+function addAsset(group: AssetGroup, component: ComponentState): void {
+  if (component.kind === 'module') group.moduleCount = group.moduleIds.push(component.id);
+  else if (component.kind === 'unit') group.unitCount = group.unitIds.push(component.id);
+  else group.equipmentIds.push(component.id);
 }
 
 export class ElectricalGraph {
@@ -49,10 +62,25 @@ export class ElectricalGraph {
 
   trip(id: string, reason: TripReason): boolean {
     const component = this.registry.require(id);
-    if (!ELECTRICAL_ORDER.includes(component.kind) || component.electricalState.tripReason) return false;
+    if (!ELECTRICAL_ORDER.includes(component.kind)) return false;
+    // 完好設備因保護動作停用屬於隔離，其餘視為故障點。
+    const faulted = reason !== 'protection' || component.physicalState.severity !== 'intact';
+    if (component.electricalState.tripReason) {
+      // 已跳脫設備其後出現實際故障時，診斷升級為故障點。
+      if (faulted) this.setDiagnostic(id, 'faulted');
+      return false;
+    }
     component.electricalState.tripReason = reason;
     component.electricalState.status = 'tripped';
+    this.setDiagnostic(id, faulted ? 'faulted' : 'isolated');
     return true;
+  }
+
+  setDiagnostic(id: string, status: DiagnosticStatus): void {
+    const state = this.registry.require(id).electricalState;
+    // 故障標記不得被隔離或預警覆蓋；預警亦不得覆蓋已隔離的狀態。
+    if (state.diagnosticStatus === 'faulted' && (status === 'isolated' || status === 'insulationWarning')) return;
+    if (status !== 'insulationWarning' || state.diagnosticStatus === 'normal') state.diagnosticStatus = status;
   }
 
   recalculate(): void {
@@ -103,18 +131,35 @@ export class ElectricalGraph {
     if (electricalState.tripReason) electricalState.status = 'tripped';
     else if (available <= 0) electricalState.status = 'offline';
     else electricalState.status = available < rated - 1e-9 ? 'degraded' : 'online';
+    const { diagnosticStatus } = electricalState;
+    if (electricalState.status === 'offline' && (diagnosticStatus === 'normal' || diagnosticStatus === 'insulationWarning')) {
+      electricalState.diagnosticStatus = 'isolated';
+    }
+    // 隔離後又出現實體受損，診斷升級為故障點。
+    if (electricalState.diagnosticStatus === 'isolated' && component.physicalState.severity !== 'intact') {
+      electricalState.diagnosticStatus = 'faulted';
+    }
   }
 
   getLossSummary(): LossSummary {
     const modules = this.registry.ofKind('module');
-    const unavailableModules = modules.filter(module => module.electricalState.availableDcKwp === 0).length;
+    const offlineModuleIds = modules.filter(module => module.electricalState.availableDcKwp === 0).map(module => module.id);
+    const unavailableModules = offlineModuleIds.length;
     const unavailableDcKwp = Number((unavailableModules * SITE_RATINGS.moduleKwp).toFixed(6));
     const exportedAcKw = this.registry.get('GRID-TIE-01')?.electricalState.availableAcKw ?? 0;
     const unavailableAcKw = Math.min(SITE_RATINGS.acKw, Math.max(0, SITE_RATINGS.acKw - exportedAcKw));
     const pdBreakdown: LossSummary['pdBreakdown'] = [];
     let maxSeverity: DamageSeverity = 'intact';
+    const confirmed = emptyGroup();
+    const suspected = emptyGroup();
+    const exposed = emptyGroup();
     for (const component of this.registry) {
-      const { severity } = component.physicalState;
+      const { severity, microCracked, inspectionRequired, submerged, exposed: inZone } = component.physicalState;
+      const damaged = severity !== 'intact';
+      const suspect = !damaged && (inspectionRequired || microCracked);
+      if (damaged) addAsset(confirmed, component);
+      if (suspect) addAsset(suspected, component);
+      if (damaged || suspect || submerged || inZone) addAsset(exposed, component);
       if (severity === 'intact') continue;
       if (DAMAGE_ORDER[severity] > DAMAGE_ORDER[maxSeverity]) maxSeverity = severity;
       const costs: Partial<Record<ComponentKind, number>> = CLAIMS_PARAMETERS.replacementCostTwd;
@@ -126,16 +171,28 @@ export class ElectricalGraph {
       });
     }
 
-    const estimatedRepairDays = unavailableAcKw > 0 ? CLAIMS_PARAMETERS.restorationDaysBySeverity[maxSeverity] : 0;
+    const awaitingInspection = suspected.moduleCount + suspected.unitCount + suspected.equipmentIds.length > 0;
+    const estimatedRepairDays = unavailableAcKw > 0 ? Math.max(
+      CLAIMS_PARAMETERS.restorationDaysBySeverity[maxSeverity],
+      awaitingInspection ? CLAIMS_PARAMETERS.inspectionDays : 0,
+    ) : 0;
     return {
-      physicallyDamagedPanels: modules.filter(module => module.physicalState.severity !== 'intact').length,
-      physicallyDamagedUnits: this.registry.ofKind('unit').filter(unit => unit.physicalState.severity !== 'intact').length,
+      physicallyDamagedPanels: confirmed.moduleCount,
+      physicallyDamagedUnits: confirmed.unitCount,
+      confirmedPhysicalDamage: confirmed,
+      suspectedDamage: suspected,
+      incidentExposed: exposed,
+      electricallyUnavailable: {
+        dcKwp: unavailableDcKwp, acKw: unavailableAcKw,
+        moduleCount: unavailableModules, moduleIds: offlineModuleIds,
+      },
       unavailableDcKwp,
       unavailableAcKw,
       pdBreakdown,
       propertyDamageTwd: pdBreakdown.reduce((total, item) => total + item.amountTwd, 0),
       estimatedRepairDays,
-      biEstimate: unavailableAcKw * CLAIMS_PARAMETERS.dailyPeakSunHours
+      // 與 LossCalculator 的 BI 毛額採相同公式與運算順序。
+      biEstimate: unavailableAcKw * CLAIMS_PARAMETERS.dailyPeakSunHours * CLAIMS_PARAMETERS.performanceRatio
         * CLAIMS_PARAMETERS.feedInTariffTwdPerKwh * estimatedRepairDays,
     };
   }

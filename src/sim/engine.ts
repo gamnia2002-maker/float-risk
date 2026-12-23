@@ -1,4 +1,4 @@
-import { DEFAULT_SEED, FIXED_TIMESTEP } from './config';
+import { DEFAULT_SEED, FIXED_TIMESTEP, INSULATION_SCENARIO } from './config';
 import { ElectricalGraph } from './electricalGraph';
 import {
   CORE_INCIDENT_HANDLERS, type ActiveIncident, type IncidentContext, type IncidentHandler,
@@ -8,7 +8,8 @@ import { ComponentRegistry } from './registry';
 import { SpatialIndex } from './spatialIndex';
 import { StructuralGraph, type StructuralLink } from './structuralGraph';
 import {
-  Mulberry32, type CausalEvent, type ComponentSnapshot, type EffectEmitter, type EnvironmentState, type LossSummary,
+  Mulberry32, type CausalEvent, type ComponentSnapshot, type EffectEmitter, type EnvironmentState,
+  type InsulationSample, type InsulationTelemetry, type LossSummary,
 } from './types';
 
 interface RecordedIncident {
@@ -34,11 +35,18 @@ export interface SimulationSnapshot {
   effects: EffectEmitter[];
   causalEvents: CausalEvent[];
   loss: LossSummary;
+  insulationTelemetry: InsulationTelemetry;
   activeIncidentIds: number[];
 }
 
+interface InsulationSeries {
+  componentId: string;
+  risoMohm: number;
+  trend: InsulationSample[];
+}
+
 const CALM: EnvironmentState = { windSpeed: 0, windDirDeg: 0, typhoonIntensity: 0 };
-const DEFAULT_WIND: Readonly<Record<string, number>> = { fire: 6, impact: 0, typhoon: 52 };
+const DEFAULT_WIND: Readonly<Record<string, number>> = { fire: 6, impact: 0, typhoon: 52, partialSinking: 0, waterIngress: 0 };
 
 export class SimulationEngine {
   readonly registry = new ComponentRegistry();
@@ -48,6 +56,7 @@ export class SimulationEngine {
 
   private readonly handlers = new Map<string, IncidentHandler>();
   private readonly wind = new Map<number, EnvironmentState>();
+  private readonly insulation = new Map<number, InsulationSeries>();
   private readonly recording: RecordedIncident[] = [];
   private pending: RecordedIncident[] = [];
   private active: RunningIncident[] = [];
@@ -155,6 +164,7 @@ export class SimulationEngine {
       }),
       causalEvents: this.causalEvents.map(event => ({ ...event, componentIds: [...event.componentIds] })),
       loss: this.electrical.getLossSummary(),
+      insulationTelemetry: this.getInsulationTelemetry(),
       activeIncidentIds: this.active.map(incident => incident.record.id),
     };
   }
@@ -176,6 +186,7 @@ export class SimulationEngine {
     this.effects = [];
     this.nextEffectId = 1;
     this.wind.clear();
+    this.insulation.clear();
     this.registry.reset();
     this.structural.reset();
     this.electrical.recalculate();
@@ -209,6 +220,28 @@ export class SimulationEngine {
         return true;
       },
       setEnvironment: environment => this.wind.set(record.id, { ...environment }),
+      recordInsulation: (componentId, risoMohm, sample) => {
+        const series = this.insulation.get(record.id) ?? { componentId, risoMohm, trend: [] };
+        series.risoMohm = risoMohm;
+        if (sample) series.trend.push({ time, risoMohm });
+        this.insulation.set(record.id, series);
+      },
+    };
+  }
+
+  /** 多起絕緣事故同時存在時，呈現電阻最低的一路。 */
+  private getInsulationTelemetry(): InsulationTelemetry {
+    let worst: InsulationSeries | undefined;
+    for (const series of this.insulation.values()) {
+      if (!worst || series.risoMohm < worst.risoMohm) worst = series;
+    }
+    return {
+      currentRisoMohm: worst?.risoMohm ?? INSULATION_SCENARIO.baselineRisoMohm,
+      thresholdMohm: INSULATION_SCENARIO.thresholdMohm,
+      thresholdLabel: { ...INSULATION_SCENARIO.thresholdLabel },
+      trend: worst?.trend.map(sample => ({ ...sample })) ?? [],
+      alertActive: worst !== undefined && worst.risoMohm <= INSULATION_SCENARIO.warningRisoMohm,
+      affectedComponentId: worst?.componentId ?? null,
     };
   }
 
