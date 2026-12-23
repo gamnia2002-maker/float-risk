@@ -87,7 +87,7 @@ export const waterIngressHandler: IncidentHandler = {
             zh: '變流器因絕緣異常停止併網，外觀完好的設備大範圍停電。',
             en: 'The inverter stops exporting on the insulation fault, taking visually intact equipment offline.',
           }, [origin.id]);
-          electrical.setDiagnostic(origin.id, 'isolated');
+          electrical.setDiagnostic(origin.id, 'faulted');
           electrical.setDiagnostic(trunk, 'isolated');
           ctx.emit('circuitIsolated', {
             zh: '故障迴路已隔離，待絕緣電阻複測後再行復歸。',

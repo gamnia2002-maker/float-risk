@@ -2,8 +2,8 @@ import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Points, ShaderMateri
 import type { EffectEmitter, EffectKind, EnvironmentState } from '../sim/types';
 
 const CAPACITY = 3072;
-const RATES: Readonly<Record<EffectKind, number>> = { flame: 16, smoke: 18, splash: 48, arc: 28, ripple: 0 };
-const PERIOD: Readonly<Record<EffectKind, number>> = { flame: 0.66, smoke: 2.7, splash: 1.15, arc: 0.47, ripple: 1 };
+const RATES: Readonly<Record<EffectKind, number>> = { flame: 16, smoke: 18, splash: 48, arc: 28, ripple: 40 };
+const PERIOD: Readonly<Record<EffectKind, number>> = { flame: 0.66, smoke: 2.7, splash: 1.15, arc: 0.47, ripple: 1.6 };
 const TYPE: Readonly<Record<EffectKind, number>> = { flame: 0, smoke: 1, splash: 2, arc: 3, ripple: 4 };
 
 function noise(seed: number): number {
@@ -54,7 +54,7 @@ export function createParticles(scene: Scene) {
           color = mix(vec3(0.028, 0.031, 0.036), vec3(0.16, 0.17, 0.18), age);
           alpha = soft * (1.0 - age) * (0.31 + grain * 0.085);
         } else {
-          color = kind < 2.5 ? vec3(0.61, 0.86, 0.92) : vec3(1.0, 0.79, 0.3);
+          color = kind < 2.5 ? vec3(0.61, 0.86, 0.92) : kind < 3.5 ? vec3(1.0, 0.79, 0.3) : vec3(0.82, 0.97, 1.0);
           alpha = soft * (1.0 - age);
         }
         gl_FragColor = vec4(color, alpha);
@@ -83,6 +83,21 @@ export function createParticles(scene: Scene) {
         const elapsed = time - startedAt;
         const type = TYPE[kind];
         const rate = RATES[kind];
+        if (kind === 'ripple') {
+          // 水面擴散漣漪：以點粒子沿圓周排列，不增加三角形與 Draw Call。
+          if (elapsed < 0 || elapsed >= duration) continue;
+          const fraction = (elapsed % period) / period;
+          const radius = 0.5 + fraction * (2.4 + strength * 3);
+          for (let j = 0; j < rate && count < CAPACITY; j++) {
+            const angle = (j / rate) * Math.PI * 2;
+            positions[count * 3] = worldPos.x + Math.cos(angle) * radius;
+            positions[count * 3 + 1] = worldPos.y + 0.08;
+            positions[count * 3 + 2] = worldPos.z + Math.sin(angle) * radius;
+            details.set([0.3, fraction, type, noise(id * 601 + j)], count * 4);
+            count++;
+          }
+          continue;
+        }
         for (let j = 0; j < rate && count < CAPACITY; j++) {
           const offset = type < 2 ? (j / rate) * period : (j / rate) * 0.23;
           const sinceOffset = elapsed - offset;

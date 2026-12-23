@@ -91,3 +91,8 @@ node scripts/capture-phase15-compare.mjs after # 固定 6 鏡位截圖與效能�
 - **正式網址**：`https://gamnia2002-maker.github.io/float-risk/`
 - **目前狀態**：已正式上線（GitHub Pages Actions 自動建置部署 `dist/`）。
 - **本次合併與部署用量**：Codex 0 tokens，Claude Code 0%。
+
+## 8. Phase 2 Pass 2（分支 `feature/phase-2-loss-intelligence`）
+- 新增電氣診斷覆蓋層（`src/render/diagnosticOverlay.ts`）、五事故選擇器、四維損失分類、RISO 遙測、進階理賠試算與匯出（`src/ui/lossPanel.ts`）。
+- E2E 擴充為 14 項 × 3 裝置＝42 項。
+- **尚未驗證**：撰寫時 `npm run build` 與 `npx vitest run` 未取得執行核准，Playwright、效能預算、手機版面與 gzip 大小均未實測。

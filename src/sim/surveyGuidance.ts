@@ -52,7 +52,7 @@ export const SURVEY_GUIDANCE: Readonly<Record<IncidentType, IncidentGuidance>> =
     attribution: ATTRIBUTION,
   },
   partialSinking: {
-    title: text('浮台局部下沉', 'Partial sinking'),
+    title: text('局部沉沒', 'Partial sinking'),
     surveyChecklist: [
       text('建議先穩定浮台並隔離浸水迴路，再安排潛水或水下影像勘查。', 'Consider stabilizing the platform and isolating wet circuits before diving or underwater imaging.'),
       text('建議分別記錄浸水、疑似受損與確認受損的模組及接頭。', 'Consider recording submerged, suspected, and confirmed damaged modules and connectors separately.'),

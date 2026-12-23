@@ -35,7 +35,12 @@ export const LOSS_DISCLAIMER: Readonly<BilingualText> = {
   en: 'Illustrative simulation assumptions only. This is not actual insurance indemnity, a coverage commitment, or a loss adjustment.',
 };
 
-const safe = (value: number, max = Number.MAX_SAFE_INTEGER): number =>
+export const ASSUMPTION_NOTICE: Readonly<BilingualText> = {
+  zh: '所有單價、修復天數與門檻皆為示範假設參數，不代表實際保險賠款',
+  en: 'All unit prices, durations, and thresholds are illustrative simulation assumptions only and do not represent actual insurance indemnity.',
+};
+
+const safe =(value: number, max = Number.MAX_SAFE_INTEGER): number =>
   Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
 
 /** 將負值與非有限值歸零；模組數取整數，日照時數與性能比限制在物理上限內。 */

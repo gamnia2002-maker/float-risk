@@ -459,7 +459,8 @@ describe('進水與絕緣故障 / Water ingress and insulation fault', () => {
     for (let tick = 0; tick < 150 && !engine.registry.require('CB-01').electricalState.tripReason; tick++) engine.step();
     expect(state('CB-01')).toMatchObject({ diagnosticStatus: 'faulted', tripReason: 'insulationFault' });
     engine.step(3);
-    for (const id of ['CB-01', 'STR-01', 'INV-01', 'AC-TRUNK-01', 'CB-03']) expect(state(id).diagnosticStatus).toBe('isolated');
+    expect(state('CB-01').diagnosticStatus).toBe('faulted');
+    for (const id of ['STR-01', 'INV-01', 'AC-TRUNK-01', 'CB-03']) expect(state(id).diagnosticStatus).toBe('isolated');
     expect(state('INV-02').diagnosticStatus).toBe('normal');
     expect(state('CB-01').risoMohm).toBeLessThan(1);
   });

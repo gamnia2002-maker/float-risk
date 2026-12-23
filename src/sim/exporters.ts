@@ -1,5 +1,5 @@
 import type { SimulationSnapshot } from './engine';
-import { LOSS_DISCLAIMER, sanitizeLossInputs, type LossAssessment, type LossInputs } from './lossCalculator';
+import { ASSUMPTION_NOTICE, LOSS_DISCLAIMER, sanitizeLossInputs, type LossAssessment, type LossInputs } from './lossCalculator';
 import { ATTRIBUTION, SURVEY_GUIDANCE } from './surveyGuidance';
 import type { AssetGroup, IncidentType } from './types';
 
@@ -64,6 +64,7 @@ export function buildExecutiveSummary(
     `- ${t('PD 與 BI 淨額合計', 'Total net PD and BI')}: ${amount(result.totalNetTwd)}`,
     `- ${t('待檢模組潛在金額（未計入）', 'Pending-inspection exposure (not included)')}: ${amount(result.pendingInspectionExposureTwd)}`,
     '',
+    `${t('假設聲明', 'Assumptions')}: ${ASSUMPTION_NOTICE[lang]}`,
     `${t('聲明', 'Disclaimer')}: ${LOSS_DISCLAIMER[lang]}`,
     `${t('整理', 'Prepared by')}: ${ATTRIBUTION}`,
   ].join('\n');
@@ -75,6 +76,7 @@ export function buildJsonExport(snapshot: SimulationSnapshot, inputs: LossInputs
     application: 'FLOAT RISK',
     attribution: ATTRIBUTION,
     disclaimer: LOSS_DISCLAIMER,
+    assumptionNotice: ASSUMPTION_NOTICE,
     incidentState: {
       tick: snapshot.tick,
       time: snapshot.time,
@@ -124,7 +126,9 @@ export function buildCsvExport(
     ['BI', t('躉購費率', 'Tariff'), value.tariffTwdPerKwh, 'TWD/kWh', ''],
     ['BI', t('修復天數', 'Repair days'), value.repairDays, t('天', 'days'), ''],
     ['BI', t('等待期', 'Waiting period'), value.biWaitingPeriodDays, t('天', 'days'), ''],
+    ['BI', t('BI 毛額', 'Gross BI'), value.repairDays, t('天', 'days'), result.grossBiTwd],
     ['BI', t('BI 淨額', 'Net BI'), result.billableBiDays, t('天', 'days'), result.netBiTwd],
+    [t('假設聲明', 'Assumptions'), ASSUMPTION_NOTICE[lang], '', '', ''],
     [t('聲明', 'Disclaimer'), LOSS_DISCLAIMER[lang], '', '', ''],
     [t('整理', 'Prepared by'), ATTRIBUTION, '', '', ''],
   ];

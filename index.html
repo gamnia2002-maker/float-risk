@@ -23,6 +23,7 @@
           <button type="button" data-lang="en" aria-pressed="false" aria-label="English">EN</button>
         </div>
         <button type="button" id="xray" aria-pressed="false"><span class="switch" aria-hidden="true"></span><span data-t="xray">水下 X 光</span></button>
+        <button type="button" id="diagnostics" aria-pressed="false"><span class="switch" aria-hidden="true"></span><span data-t="diagnostics">電氣診斷視圖</span></button>
         <button type="button" id="panel-toggle" class="mobile-only" aria-controls="claims" aria-expanded="false" data-t="panel">損失</button>
       </div>
     </header>
@@ -44,6 +45,15 @@
           </div>
           <p id="render-error" class="render-error" data-t="webgl" hidden></p>
           <div class="view-bottom">
+            <div class="diag-key" id="diag-key" hidden>
+              <span class="diag-states">
+                <span data-status="normal"><i></i><span data-t="normal">正常</span></span>
+                <span data-status="insulationWarning"><i></i><span data-t="insulationWarning">絕緣預警</span></span>
+                <span data-status="faulted"><i></i><span data-t="faulted">故障</span></span>
+                <span data-status="isolated"><i></i><span data-t="isolated">已隔離</span></span>
+              </span>
+              <strong id="diag-summary"></strong>
+            </div>
             <div class="tension-key" id="tension-key" hidden>
               <span data-t="tension">繫纜張力</span>
               <span><i></i><span data-t="normal">正常</span></span>
@@ -65,6 +75,8 @@
               <button type="button" data-incident="fire" aria-pressed="true"><i class="incident-icon fire" aria-hidden="true"></i><span data-t="fire">火災</span></button>
               <button type="button" data-incident="impact" aria-pressed="false"><i class="incident-icon impact" aria-hidden="true"></i><span data-t="impact">硬物撞擊</span></button>
               <button type="button" data-incident="typhoon" aria-pressed="false"><i class="incident-icon typhoon" aria-hidden="true"></i><span data-t="typhoon">颱風吹飛</span></button>
+              <button type="button" data-incident="partialSinking" aria-pressed="false"><i class="incident-icon sinking" aria-hidden="true"></i><span data-t="partialSinking">局部沉沒</span></button>
+              <button type="button" data-incident="waterIngress" aria-pressed="false"><i class="incident-icon ingress" aria-hidden="true"></i><span data-t="waterIngress">進水與絕緣故障</span></button>
             </div>
           </div>
           <div class="run-controls">
@@ -94,6 +106,27 @@
           <h2 id="claims-title" data-t="claims">理賠與損失防阻摘要</h2>
         </div>
         <div class="claims-scroll">
+          <section class="section dimension-section" aria-labelledby="dimension-heading">
+            <h3 id="dimension-heading" data-t="dimensions">四維損失分類</h3>
+            <dl class="dimensions">
+              <div data-dimension="confirmed"><dt data-t="confirmed">明確實體損傷</dt><dd id="dim-confirmed"></dd></div>
+              <div data-dimension="suspected"><dt data-t="suspected">疑似受損待檢測</dt><dd id="dim-suspected"></dd></div>
+              <div data-dimension="exposed"><dt data-t="exposed">事故暴露模組</dt><dd id="dim-exposed"></dd></div>
+              <div data-dimension="unavailable"><dt data-t="unavailable">電氣不可用</dt><dd id="dim-unavailable"></dd></div>
+            </dl>
+            <p class="note" data-t="dimensionNote">各維度獨立呈現，不可直接相加。</p>
+          </section>
+
+          <section class="section riso-section" id="riso" aria-labelledby="riso-heading" hidden>
+            <h3 id="riso-heading" data-t="riso">絕緣電阻遙測（模擬）</h3>
+            <div class="riso-head"><output id="riso-value"></output><span id="riso-state"></span></div>
+            <svg id="riso-chart" viewBox="0 0 200 48" preserveAspectRatio="none" role="img">
+              <line id="riso-limit" x1="0" x2="200"></line>
+              <polyline id="riso-line" points=""></polyline>
+            </svg>
+            <p class="note" id="riso-threshold"></p>
+          </section>
+
           <section class="section damage-section" aria-labelledby="damage-heading">
             <h3 id="damage-heading" data-t="physical">實體損害</h3>
             <dl class="damage-stats">
@@ -127,9 +160,70 @@
             </details>
           </section>
 
+          <section class="section assessment-section">
+            <details id="assessment">
+              <summary data-t="assessment">進階理賠試算</summary>
+              <p class="disclaimer-box" id="assessment-disclaimer"><span lang="zh-Hant-TW">所有單價、修復天數與門檻皆為示範假設參數，不代表實際保險賠款</span><span lang="en">All unit prices, durations, and thresholds are illustrative simulation assumptions only and do not represent actual insurance indemnity.</span></p>
+              <div class="sync-row">
+                <button type="button" id="sync-sim" data-t="sync">同步模擬數據</button>
+                <span id="sync-state"></span>
+              </div>
+              <fieldset>
+                <legend data-t="pd">財產損失 PD 估算</legend>
+                <div class="fields">
+                  <label><span data-t="replacementModuleCount">更換模組數</span><input type="number" min="0" step="1" inputmode="numeric" data-input="replacementModuleCount"></label>
+                  <label><span data-t="pendingInspectionModuleCount">待檢模組數</span><input type="number" min="0" step="1" inputmode="numeric" data-input="pendingInspectionModuleCount"></label>
+                  <label><span data-t="unitModuleCostTwd">模組單價 (TWD)</span><input type="number" min="0" step="any" inputmode="decimal" data-input="unitModuleCostTwd"></label>
+                  <label><span data-t="otherEquipmentRepairTwd">其他設備修復 (TWD)</span><input type="number" min="0" step="any" inputmode="decimal" data-input="otherEquipmentRepairTwd"></label>
+                  <label><span data-t="inspectionSurveyCostTwd">檢測與勘查費 (TWD)</span><input type="number" min="0" step="any" inputmode="decimal" data-input="inspectionSurveyCostTwd"></label>
+                  <label><span data-t="pdDeductibleTwd">PD 固定自負額 (TWD)</span><input type="number" min="0" step="any" inputmode="decimal" data-input="pdDeductibleTwd"></label>
+                </div>
+                <dl class="results">
+                  <div><dt data-t="grossPd">PD 毛額</dt><dd id="gross-pd">0</dd></div>
+                  <div><dt data-t="netPd">PD 淨額</dt><dd id="net-pd">0</dd></div>
+                  <div><dt data-t="pendingExposure">待檢潛在金額（未計入）</dt><dd id="pending-exposure">0</dd></div>
+                </dl>
+              </fieldset>
+              <fieldset>
+                <legend data-t="bi">營業中斷 BI 發電損失估算</legend>
+                <div class="fields">
+                  <label><span data-t="unavailableAcKw">不可用 AC 容量 (kW)</span><input type="number" min="0" step="any" inputmode="decimal" data-input="unavailableAcKw"></label>
+                  <label><span data-t="repairDays">預估修復天數</span><input type="number" min="0" step="any" inputmode="decimal" data-input="repairDays"></label>
+                  <label><span data-t="dailyPeakSunHours">每日峰值日照 (PSH)</span><input type="number" min="0" max="24" step="any" inputmode="decimal" data-input="dailyPeakSunHours"></label>
+                  <label><span data-t="performanceRatio">性能比 (PR，0 至 1)</span><input type="number" min="0" max="1" step="any" inputmode="decimal" data-input="performanceRatio"></label>
+                  <label><span data-t="tariffTwdPerKwh">躉購費率 (TWD/kWh)</span><input type="number" min="0" step="any" inputmode="decimal" data-input="tariffTwdPerKwh"></label>
+                  <label><span data-t="biWaitingPeriodDays">BI 等待期 (天)</span><input type="number" min="0" step="any" inputmode="decimal" data-input="biWaitingPeriodDays"></label>
+                </div>
+                <dl class="results">
+                  <div><dt data-t="billableDays">BI 計算天數</dt><dd id="billable-days">0</dd></div>
+                  <div><dt data-t="grossBi">BI 毛額</dt><dd id="gross-bi">0</dd></div>
+                  <div><dt data-t="netBi">BI 淨額</dt><dd id="net-bi">0</dd></div>
+                  <div><dt data-t="totalNet">PD 與 BI 淨額合計</dt><dd id="total-net">0</dd></div>
+                </dl>
+              </fieldset>
+            </details>
+          </section>
+
+          <section class="section export-section" aria-labelledby="export-heading">
+            <h3 id="export-heading" data-t="exports">摘要與匯出</h3>
+            <div class="export-actions">
+              <button type="button" id="copy-zh">複製繁中摘要</button>
+              <button type="button" id="copy-en">Copy EN Summary</button>
+              <button type="button" id="export-json" data-t="exportJson">下載 JSON</button>
+              <button type="button" id="export-csv" data-t="exportCsv">下載 CSV</button>
+            </div>
+            <p class="note" id="export-status" role="status"></p>
+          </section>
+
           <section class="section prevention-section" aria-labelledby="prevention-heading">
             <h3 id="prevention-heading" data-t="prevention">損失防阻觀察</h3>
             <p id="prevention-note"></p>
+            <h4 id="guidance-title"></h4>
+            <h5 data-t="checklist">勘查清單建議</h5>
+            <ul id="survey-checklist"></ul>
+            <h5 data-t="lossControl">損失防阻建議</h5>
+            <ul id="loss-control"></ul>
+            <p class="note" data-t="guidanceBy">建議整理：Gary Chen</p>
           </section>
 
           <section class="section event-section" aria-labelledby="events-heading">
@@ -138,7 +232,7 @@
             <ol id="event-log" aria-labelledby="events-heading" reversed></ol>
           </section>
         </div>
-        <footer data-t="disclaimer">本模擬採示範假設參數，僅供風險教育與損失防阻討論。</footer>
+        <footer><span data-t="disclaimer">本模擬採示範假設參數，僅供風險教育與損失防阻討論。</span> <span class="attribution">Gary Chen</span></footer>
       </aside>
     </main>
     <script type="module" src="/src/main.ts"></script>
