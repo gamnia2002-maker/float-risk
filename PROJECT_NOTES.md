@@ -3,7 +3,8 @@
 ## 1. 專案定位與目標
 - **專案名稱**：FLOAT RISK（水上型太陽能事故與損失模擬器 / Floating Solar Loss Simulator）
 - **核心目標**：建立純靜態、零外部依賴的高擬真 3D 水上型太陽能案場模擬平台，透過「結構連接圖 + 電氣拓撲圖」雙圖事件驅動引擎，支援使用者於 3D 場景任一處點擊觸發火災、硬物撞擊與颱風吹飛等事故，直觀呈現物理擴散、水下錨固斷裂、電氣保護跳脫，以及區分實體財損（PD）與營業中斷發電損失（BI）的理賠估算。
-- **目前版本與狀態**：`v1.0 Phase 1.5`（於分支 `feature/v1.0-phase1-core` 完成工業級 3D 模型與材質精緻化升級並更新 PR #1，待夥計與蓋瑞審閱核准，尚未合併至 `main` 或部署上線）。
+- **目前版本與狀態**：`v1.0 Phase 1 + Phase 1.5`，已正式上線（GitHub Pages Actions 自動建置部署 `dist/`）。
+- **正式上線網址**：`https://gamnia2002-maker.github.io/float-risk/`
 - **GitHub Repo**：`https://github.com/gamnia2002-maker/float-risk`（PR #1：`https://github.com/gamnia2002-maker/float-risk/pull/1`）
 
 ## 2. 技術棧與硬性規範
@@ -82,4 +83,11 @@ node scripts/capture-phase15-compare.mjs after # 固定 6 鏡位截圖與效能�
 ## 6. Phase 2 待辦規劃
 - 透過既有 `IncidentHandler` 註冊介面擴充第 4、5 種事故（例如雷擊突波／水位驟降擱淺）。
 - 依蓋瑞與夥計審閱意見微調理賠參數自訂面板與報表匯出功能。
-- 經核准合併 `main` 後，同步啟用 GitHub Pages 與 Cloudflare Pages 正式站點。
+- `main` 已合併並啟用 GitHub Pages 正式站點；Cloudflare Pages 視後續需求另行評估。
+
+## 7. 合併與部署紀錄
+- **2026-12-23**：經蓋瑞與夥計正式核准，PR #1（`feature/v1.0-phase1-core` @ `4d8bd894cc27ee298f602a8d617a470f35c05671`）以 merge commit 方式合併至 `main`，合併 commit 為 `2768a1aa47a8f825cb73400a31f2543a71304e91`。
+- **部署方式**：新增 `.github/workflows/deploy-pages.yml`（push 至 `main` 或手動 `workflow_dispatch` 時，以 Node 20 執行 `npm ci` 與 `npm run build`，再以 GitHub Actions 部署 `dist/`）。
+- **正式網址**：`https://gamnia2002-maker.github.io/float-risk/`
+- **目前狀態**：已正式上線（GitHub Pages Actions 自動建置部署 `dist/`）。
+- **本次合併與部署用量**：Codex 0 tokens，Claude Code 0%。
