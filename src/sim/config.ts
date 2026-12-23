@@ -44,6 +44,24 @@ export const CLAIMS_PARAMETERS = {
   feedInTariffTwdPerKwh: 4.1,
   dailyPeakSunHours: 3.7,
   restorationDaysBySeverity: { intact: 1, minor: 3, major: 14, destroyed: 30 },
+  /** 有待檢資產時，定位、乾燥與複測所需的示範工期下限。 */
+  inspectionDays: 7,
+  inspectionBaseTwd: 30_000,
+  inspectionPerModuleTwd: 350,
+  performanceRatio: 0.8,
+  pdDeductibleTwd: 50_000,
+  biWaitingPeriodDays: 3,
+} as const;
+
+/** 僅為情境模擬設定，並非通用產業標準或任何設備的保護定值。 */
+export const INSULATION_SCENARIO = {
+  baselineRisoMohm: 50,
+  warningRisoMohm: 10,
+  thresholdMohm: 1,
+  floorRisoMohm: 0.05,
+  decaySeconds: 1.6,
+  sampleSeconds: 0.5,
+  thresholdLabel: { zh: '情境模擬門檻', en: 'Scenario simulation threshold' },
 } as const;
 
 export const numberedId = (prefix: string, number: number): string =>

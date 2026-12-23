@@ -28,8 +28,10 @@ export const impactHandler: IncidentHandler = {
     for (const panel of panels) {
       const breaks = panel.id === target.id
         || (distanceSquared(hitPosition, registry.getWorldPosition(panel)) < 2.1 && rng.next() < 0.36);
-      registry.damage(panel.id, breaks ? 'destroyed' : 'minor', {
+      // 未破裂的鄰近模組僅列為微裂紋風險，待 EL／IR 檢測確認。
+      registry.damage(panel.id, breaks ? 'destroyed' : 'intact', {
         shattered: breaks || panel.physicalState.shattered, microCracked: true, hotSpot: true,
+        exposed: true, inspectionRequired: true,
       });
       (breaks ? shattered : cracked).push(panel.id);
       if (panel.downstreamId) {

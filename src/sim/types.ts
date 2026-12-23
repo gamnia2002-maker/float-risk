@@ -53,15 +53,26 @@ export interface PhysicalState {
   hotSpot: boolean;
   snapped: boolean;
   tension: number;
+  /** 曾處於熱、水花、浸水或風掀影響範圍。不代表受損。 */
+  exposed: boolean;
+  /** 待現場 EL、IR 或絕緣電阻檢測。不代表確認受損。 */
+  inspectionRequired: boolean;
+  submerged: boolean;
 }
 
-export type TripReason = 'dcArc' | 'groundFault' | 'overload' | 'protection';
+export type TripReason = 'dcArc' | 'groundFault' | 'overload' | 'protection' | 'insulationFault';
+
+export type DiagnosticStatus = 'normal' | 'insulationWarning' | 'faulted' | 'isolated';
+
+export type IncidentType = 'fire' | 'impact' | 'typhoon' | 'partialSinking' | 'waterIngress';
 
 export interface ElectricalState {
   status: 'notApplicable' | 'online' | 'degraded' | 'tripped' | 'offline';
   tripReason: TripReason | null;
   availableDcKwp: number;
   availableAcKw: number;
+  diagnosticStatus: DiagnosticStatus;
+  risoMohm?: number;
 }
 
 export interface TransformDelta {
@@ -119,6 +130,36 @@ export interface PropertyDamageItem {
   amountTwd: number;
 }
 
+export interface InsulationSample {
+  time: number;
+  risoMohm: number;
+}
+
+export interface InsulationTelemetry {
+  currentRisoMohm: number;
+  thresholdMohm: number;
+  thresholdLabel: BilingualText;
+  trend: InsulationSample[];
+  alertActive: boolean;
+  affectedComponentId: string | null;
+}
+
+/** 一個損失維度涵蓋的資產。equipmentIds 為模組與浮台以外的元件。 */
+export interface AssetGroup {
+  moduleCount: number;
+  unitCount: number;
+  moduleIds: string[];
+  unitIds: string[];
+  equipmentIds: string[];
+}
+
+export interface OutageGroup {
+  dcKwp: number;
+  acKw: number;
+  moduleCount: number;
+  moduleIds: string[];
+}
+
 export interface LossSummary {
   physicallyDamagedPanels: number;
   physicallyDamagedUnits: number;
@@ -128,6 +169,11 @@ export interface LossSummary {
   propertyDamageTwd: number;
   estimatedRepairDays: number;
   biEstimate: number;
+  /** 四個獨立維度。confirmed 與 suspected 互斥，其餘可重疊。 */
+  confirmedPhysicalDamage: AssetGroup;
+  suspectedDamage: AssetGroup;
+  incidentExposed: AssetGroup;
+  electricallyUnavailable: OutageGroup;
 }
 
 /** 可重設種子的 Mulberry32 偽亂數產生器。 */
